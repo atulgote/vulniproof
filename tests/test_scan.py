@@ -21,7 +21,7 @@ def run(args: list[str], http: HttpClient, tmp_path: Path) -> tuple[int, ScanRes
 
 def test_must_find_set(http: HttpClient, tmp_path: Path) -> None:
     code, res = run(["check", *MUST_FIND], http, tmp_path)
-    assert code == 0  # --fail-on none
+    assert code == 1  # default policy 'deadline': a malicious package and old advisories past their deadline
     by = {(f.package, f.id): f for f in res.findings}
     mal = by[("aioohttp", "MAL-2023-1580")]
     assert mal.malicious and mal.severity is Severity.CRITICAL
@@ -59,7 +59,7 @@ def test_fail_on_severity_without_malicious_or_kev(http: HttpClient, tmp_path: P
 
 def test_scan_project_finds_every_target(http: HttpClient, project: Path, tmp_path: Path) -> None:
     code, res = run(["scan", str(project)], http, tmp_path)
-    assert code == 0 and not res.errors
+    assert code == 1 and not res.errors  # the malicious package breaks the default policy
     assert {t.kind for t in res.targets} == {"venv", "lockfile", "pyproject", "requirements"}
     where = {loc for f in res.findings if f.package == "requests" for loc in f.locations}
     assert where == {"requirements.txt", "pylock.toml", "env1"}
@@ -77,7 +77,7 @@ def test_osv_down_is_an_error_never_no_findings(tmp_path: Path) -> None:
 def test_kev_down_is_reported_not_hidden(tmp_path: Path) -> None:
     http = HttpClient(RecordedTransport(fail={"cisa.gov"}), sleep=lambda s: None)
     code, res = run(["check", *MUST_FIND], http, tmp_path)
-    assert code == 0 and res.findings
+    assert code == 1 and res.findings  # still decided on OSV: the malicious package breaks the policy
     assert {s.name: s.status for s in res.sources}["kev"] == "failed"
 
 

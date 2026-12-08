@@ -76,12 +76,51 @@
           "title": "Aliases",
           "type": "array"
         },
+        "clock_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "record (vulniproof-decisions.json) | published",
+          "title": "Clock Source"
+        },
+        "clock_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "date the deadline counts from",
+          "title": "Clock Start"
+        },
         "cvss": {
           "items": {
             "$ref": "#/$defs/Cvss"
           },
           "title": "Cvss",
           "type": "array"
+        },
+        "deadline": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "date a decision is due; None: no deadline for this class",
+          "title": "Deadline"
         },
         "ecosystem": {
           "default": "PyPI",
@@ -123,6 +162,19 @@
           ],
           "default": null,
           "title": "Epss Percentile"
+        },
+        "exception": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the matching exception: owner, reason, expiry",
+          "title": "Exception"
         },
         "fixed_versions": {
           "items": {
@@ -187,6 +239,25 @@
           "title": "Pinned",
           "type": "boolean"
         },
+        "policy": {
+          "default": "",
+          "description": "remove-now | overdue | due | excepted | exception-expired | no-deadline | no-date",
+          "title": "Policy",
+          "type": "string"
+        },
+        "published": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "earliest publication date of the merged advisories",
+          "title": "Published"
+        },
         "severity": {
           "$ref": "#/$defs/Severity",
           "default": "UNKNOWN"
@@ -232,6 +303,56 @@
         "version"
       ],
       "title": "Finding",
+      "type": "object"
+    },
+    "PolicyResult": {
+      "properties": {
+        "breaks": {
+          "title": "Breaks",
+          "type": "boolean"
+        },
+        "decisions_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decisions File"
+        },
+        "fail_on": {
+          "title": "Fail On",
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "reasons": {
+          "description": "why the policy breaks, one line per finding",
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "today": {
+          "title": "Today",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fail_on",
+        "today",
+        "breaks"
+      ],
+      "title": "PolicyResult",
       "type": "object"
     },
     "Severity": {
@@ -380,6 +501,17 @@
     "generated_at": {
       "title": "Generated At",
       "type": "string"
+    },
+    "policy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PolicyResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "root": {
       "description": "what was scanned, as given on the command line",

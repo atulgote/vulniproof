@@ -42,3 +42,31 @@ def lookup(components: list[Component], http: HttpClient) -> tuple[dict[Key, lis
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         details = dict(zip(ids, pool.map(lambda i: http.get_json(VULN.format(i)), ids), strict=True))
     return hits, details
+
+
+def malicious_everywhere(name: str, http: HttpClient, ecosystem: str = "PyPI") -> list[dict[str, Any]]:
+    """MAL- records that cover every version of a package (introduced 0, never fixed). Used on the names a
+    user asks to install, before pip is called. A record about single compromised releases is left to the
+    check of the resolved versions."""
+    query: dict[str, Any] = {"package": {"ecosystem": ecosystem, "name": name}}
+    ids: list[str] = []
+    while True:
+        page = http.post_json(QUERY, query)
+        ids += [v["id"] for v in page.get("vulns", []) if str(v.get("id", "")).startswith("MAL-")]
+        token = page.get("next_page_token")
+        if not token:
+            break
+        query = {**query, "page_token": token}
+    out = []
+    for vid in sorted(set(ids)):
+        record = http.get_json(VULN.format(vid))
+        for affected in record.get("affected") or []:
+            ranges = affected.get("ranges") or []
+            if any(
+                [e.get("introduced") for e in r.get("events") or []] == ["0"]
+                and not any("fixed" in e or "last_affected" in e for e in r.get("events") or [])
+                for r in ranges
+            ):
+                out.append(record)
+                break
+    return out

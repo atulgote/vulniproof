@@ -2,8 +2,9 @@
 
 Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects, with evidence.
 
-> **Status: test releases.** `0.1.0a1` scans and checks; the first full release, `0.1.0`, is planned for
-> **16 December 2026**. Features below marked *(0.1.0)* are still being built.
+> **Status: test releases.** `0.1.0a2` scans, checks, applies a policy, writes an SBOM and guards installs; the
+> first full release, `0.1.0`, is planned for **16 December 2026**. Features below marked *(0.1.0)* are still
+> being built.
 
 ## What 0.1.0 will do
 
@@ -12,11 +13,11 @@ Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects,
   [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and
   [FIRST EPSS](https://www.first.org/epss/) for priority.
 - **Severity** Critical / High / Medium / Low / Unknown, taken from the advisory sources (never invented).
-- **Reports:** JSON (versioned schema), SARIF (GitHub code scanning), Markdown; a CycloneDX SBOM *(0.1.0)*.
-- **Policy gate:** fail on a severity *(now)*, fix deadlines and exceptions that expire *(0.1.0)*; clear exit codes for CI.
-- **Install guard** *(0.1.0)*: `vulniproof install <package>` shows the known vulnerabilities first, **always installs**
+- **Reports:** JSON (versioned schema), SARIF (GitHub code scanning), Markdown, CycloneDX 1.6 SBOM.
+- **Policy gate:** a deadline per finding, exceptions that expire, or fail on a severity; clear exit codes for CI.
+- **Install guard:** `vulniproof install <package>` shows the known vulnerabilities first, **always installs**
   (you decide), and records what was installed with known findings. The one exception: a package reported
-  **malicious** is not installed, and a real replacement is recommended.
+  **malicious** is not installed unless you name it with `--allow-malicious <name>`.
 - **AI/ML checks** *(0.1.0)*: invented or look-alike package names in AI-written requirement files, `pip install` lines
   in notebooks, pickle model files that run code when loaded (inspected without loading them), Hugging Face
   models loaded without a pinned revision, and `.env` / config hygiene (key names only; values are never read
@@ -40,22 +41,59 @@ vulniproof scan                       # the current folder: requirement files, p
 vulniproof scan .venv                 # one virtual environment
 vulniproof check requirements.txt     # before installing anything
 vulniproof check "requests==2.19.0"   # one package
-vulniproof scan --format sarif -o vulniproof.sarif --fail-on high   # in CI
+vulniproof scan --format sarif -o vulniproof.sarif   # in CI
+vulniproof sbom -o bom.json           # CycloneDX 1.6 SBOM of what a scan finds (no network)
+vulniproof install requests==2.32.5   # same arguments as pip install; checks first, then installs
 ```
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Nothing breaks the policy (`--fail-on`, default `none`) |
+| 0 | Nothing breaks the policy |
 | 1 | Findings break the policy |
 | 2 | Error: something could not be read or looked up, so nothing was decided |
+| 3 | `install` only: a package is reported malicious, so nothing was installed |
 
-Settings (optional), in `pyproject.toml`:
+### Policy
+
+By default (`fail_on = "deadline"`) a scan fails on a finding **past its deadline**, on a **malicious** package,
+and on an **expired exception**. A deadline counts from the date in `vulniproof-decisions.json` (written by
+`vulniproof install`; commit it), else from the advisory's publication date. Default deadlines follow CISA:
+
+| Finding | Deadline | Basis |
+| --- | --- | --- |
+| Malicious package | now | |
+| In CISA KEV | 14 days from the date CISA added it | BOD 22-01 |
+| Critical | 15 days | BOD 19-02 |
+| High | 30 days | BOD 19-02 |
+| Medium | 90 days | |
+| Low, Unknown | none | |
+
+Settings (optional), in `pyproject.toml` (or the same keys without `tool.vulniproof` in `vulniproof.toml`):
 
 ```toml
 [tool.vulniproof]
-exclude = ["tests/data"]   # paths not scanned
-fail_on = "high"           # none | malicious | kev | critical | high | medium | low | any
+exclude = ["vendored"]     # paths not scanned
+
+[tool.vulniproof.policy]
+fail_on = "deadline"       # deadline | none | malicious | kev | critical | high | medium | low | any
+deadlines = { kev = "14d", critical = "15d", high = "30d", medium = "90d", low = "none" }
+
+[[tool.vulniproof.exceptions]]       # an accepted finding; a malicious package cannot be excepted
+id = "CVE-2018-18074"
+package = "requests"
+owner = "security lead"
+reason = "the redirect code path is not used"
+control = "outbound calls go through a proxy that strips Authorization"
+expires = 2027-03-31                 # required: after this date the finding breaks the policy again
 ```
+
+### Install guard
+
+`vulniproof install` resolves the full set with `pip install --dry-run --report` using wheels only, so no
+package code runs before the check. It shows the findings, then installs **exactly the checked versions**. A
+vulnerable package is always installed and recorded in `vulniproof-decisions.json` (date, `git config
+user.name`, never an e-mail address); its deadline counts from that day. A package reported malicious is not
+installed (exit 3) unless you name it: `--allow-malicious <name>`, one name per flag; the override is recorded.
 
 ## Support
 

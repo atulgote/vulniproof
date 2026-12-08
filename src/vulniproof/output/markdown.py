@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
-from vulniproof.model import ScanResult, Severity
+from vulniproof.model import Finding, ScanResult, Severity
 
 
 def _cell(text: str) -> str:
     return text.replace("|", r"\|").replace("<", "&lt;").replace(">", "&gt;").replace("\n", " ")
+
+
+def _deadline(f: Finding) -> str:
+    text = {
+        "remove-now": "now",
+        "overdue": f"{f.deadline} (overdue)",
+        "due": f.deadline or "",
+        "excepted": "excepted",
+        "exception-expired": "exception expired",
+        "no-date": "no date known",
+    }.get(f.policy, "")
+    return text
 
 
 def render(result: ScanResult) -> str:
@@ -25,6 +37,19 @@ def render(result: ScanResult) -> str:
     if result.errors:
         lines += ["## Errors (nothing was decided for these)", ""]
         lines += [f"- {_cell(e)}" for e in result.errors] + [""]
+    pol = result.policy
+    if pol is not None:
+        verdict = "**breaks the policy**" if pol.breaks else "nothing breaks the policy"
+        lines += [
+            f"## Policy: {verdict}",
+            "",
+            f"fail_on `{pol.fail_on}`, date {pol.today}"
+            + (f", records `{_cell(pol.decisions_file)}`" if pol.decisions_file else ""),
+            "",
+        ]
+        lines += [f"- {_cell(r)}" for r in pol.reasons]
+        lines += [f"- note: {_cell(n)}" for n in pol.notes]
+        lines += [""] if pol.reasons or pol.notes else []
     failed = [s for s in result.sources if s.status == "failed"]
     if failed:
         lines += ["## Sources that failed", ""]
@@ -33,8 +58,8 @@ def render(result: ScanResult) -> str:
         lines += [
             "## Findings",
             "",
-            "| Severity | KEV | EPSS | Package | Version | Id | Fix | Where |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| Severity | KEV | EPSS | Package | Version | Id | Fix | Deadline | Where |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         for f in sorted(result.findings, key=lambda f: (not f.malicious, not f.kev, -f.severity.rank, f.package)):
             sev = "MALICIOUS" if f.malicious else f.severity.value
@@ -43,7 +68,7 @@ def render(result: ScanResult) -> str:
             epss = "" if f.epss is None else f"{f.epss:.3f}"
             lines.append(
                 f"| {sev} | {'yes' if f.kev else ''} | {epss} | {_cell(f.package)} | {_cell(ver)} | {_cell(f.id)} "
-                f"| {_cell(fix)} | {_cell(', '.join(f.locations))} |"
+                f"| {_cell(fix)} | {_cell(_deadline(f))} | {_cell(', '.join(f.locations))} |"
             )
         lines.append("")
     else:

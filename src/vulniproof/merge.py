@@ -76,6 +76,9 @@ def merge(components: list[Component], hits: dict[Any, list[str]], details: dict
             f.locations = sorted({*f.locations, comp.location})
             f.pinned = f.pinned and comp.pinned
             f.sources = sorted({*f.sources, "osv"})
+            published = str(record.get("published") or "")[:10] or None
+            if published and (f.published is None or published < f.published):
+                f.published = published
             if not f.summary:
                 f.summary = clean(str(record.get("summary") or record.get("details") or ""))
     out = list(found.values())

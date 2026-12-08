@@ -5,6 +5,30 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## 0.1.0a2
+
+Milestone M2: policy, SBOM, install guard.
+
+- **Policy** (`[tool.vulniproof.policy]`): `fail_on = "deadline"` is the new default: fail on a finding past
+  its deadline, a malicious package or an expired exception. Default deadlines (CISA basis): KEV 14 days from
+  the catalogue date, Critical 15, High 30, Medium 90 days, Low none; configurable as `"14d"` or `"none"`.
+  The clock starts at the earliest entry in `vulniproof-decisions.json`, else at the advisory's publication
+  date. Each finding carries `published`, `clock_start`, `clock_source`, `deadline`, `policy`, `exception`;
+  the result carries `policy` (reasons and notes). `findings/v1` schema: fields added only.
+- **Exceptions** (`[[tool.vulniproof.exceptions]]`): id or alias, optional package / version, owner, reason,
+  control, required `expires`. An expired exception breaks the policy; one that matches nothing is noted;
+  a malicious package cannot be excepted.
+- **`vulniproof sbom`** and `--format cyclonedx`: CycloneDX 1.6 JSON (components with purl and locations;
+  vulnerabilities with source, rating, KEV, EPSS, deadline). Reproducible serial number; `sbom` uses no network.
+- **`vulniproof install <pip args>`**: names asked for are checked for malicious reports before pip runs;
+  `pip install --dry-run --report` (wheels only) resolves the full set; every package is checked and shown;
+  then the real install is pinned to exactly the checked versions. A vulnerable package is installed and
+  recorded (`installed_with_known_findings`); a malicious one is refused, exit 3 (`malicious_not_installed`),
+  unless named with `--allow-malicious <name>` (`malicious_installed_by_override`).
+- `vulniproof-decisions.json` (schema `decisions/v1`): sorted, stable, meant to be committed. `by` is
+  `git config user.name`, never an e-mail address, login or machine name.
+- Settings: `fail_on` moved from `[tool.vulniproof]` to `[tool.vulniproof.policy]`.
+
 ## 0.1.0a1
 
 First test release (milestone M1, core).
