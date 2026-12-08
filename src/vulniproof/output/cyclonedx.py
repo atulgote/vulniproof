@@ -7,7 +7,8 @@ import json
 import uuid
 from typing import Any
 
-from vulniproof.model import ScanResult, Severity
+from vulniproof.model import Finding, ScanResult, Severity
+from vulniproof.sources import nvd
 
 _SEVERITY = {
     Severity.CRITICAL: "critical",
@@ -16,6 +17,10 @@ _SEVERITY = {
     Severity.LOW: "low",
     Severity.UNKNOWN: "unknown",
 }
+
+
+def _cve(f: Finding) -> str:
+    return next((c for c in (f.id, *f.aliases) if c.startswith("CVE-")), f.id)
 
 
 def _source(vid: str) -> dict[str, str]:
@@ -61,7 +66,11 @@ def bom(result: ScanResult) -> dict[str, Any]:
                 {
                     "severity": _SEVERITY[f.severity],
                     "method": "other",
-                    "source": {"name": f.severity_source or "none"},
+                    "source": (
+                        {"name": "NVD", "url": f"https://nvd.nist.gov/vuln/detail/{_cve(f)}"}
+                        if f.severity_source == "nvd"
+                        else {"name": f.severity_source or "none"}
+                    ),
                 }
             ],
             "description": f.summary,
@@ -90,6 +99,11 @@ def bom(result: ScanResult) -> dict[str, Any]:
         "metadata": {
             "timestamp": result.generated_at.replace("+00:00", "Z"),
             "tools": {"components": [{"type": "application", "name": result.tool, "version": result.tool_version}]},
+            **(
+                {"properties": [{"name": "vulniproof:nvd-notice", "value": nvd.NOTICE}]}
+                if any(f.severity_source == "nvd" for f in result.findings)
+                else {}
+            ),
         },
         "components": components,
     }

@@ -7,6 +7,7 @@ from typing import Any
 
 from vulniproof import __version__
 from vulniproof.model import Finding, ScanResult, Severity
+from vulniproof.sources import nvd
 
 LEVEL = {
     Severity.CRITICAL: "error",
@@ -137,6 +138,11 @@ def render(result: ScanResult) -> str:
                     }
                 ],
                 "results": results,
+                **(
+                    {"properties": {"nvdNotice": nvd.NOTICE}}
+                    if any(f.severity_source == "nvd" for f in result.findings)
+                    else {}
+                ),
             }
         ],
     }
