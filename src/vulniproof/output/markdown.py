@@ -77,17 +77,18 @@ def render(result: ScanResult) -> str:
         lines += [
             "## Checks",
             "",
-            "Warnings from package metadata, not published advisories. They break the policy only when "
-            "`[tool.vulniproof.ai] fail_on` names their code.",
+            "Results of the AI checks, not published advisories. They break the policy only when "
+            "`[tool.vulniproof.ai] fail_on` names their code (default: pickle-runs-code).",
             "",
-            "| Check | Code | Package | Where | What | Suggestion |",
-            "| --- | --- | --- | --- | --- | --- |",
+            "| Level | Check | Code | Subject | Where | What | Suggestion |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
         ]
-        for i in result.issues:
+        rank = {"error": 0, "warning": 1, "note": 2}
+        for i in sorted(result.issues, key=lambda i: (rank.get(i.level, 1), i.check)):
             pkg = f"{i.package} {i.version}" if i.version else i.package
             lines.append(
-                f"| {i.check} | {i.code} | {_cell(pkg)} | {_cell(', '.join(i.locations))} | {_cell(i.message)} "
-                f"| {_cell(i.suggestion or '')} |"
+                f"| {i.level} | {i.check} | {i.code} | {_cell(pkg)} | {_cell(', '.join(i.locations))} "
+                f"| {_cell(i.message)} | {_cell(i.suggestion or '')} |"
             )
         lines.append("")
     if result.unchecked:

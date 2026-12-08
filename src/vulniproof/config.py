@@ -79,11 +79,20 @@ class Policy(BaseModel):
     deadlines: Deadlines = Field(default_factory=Deadlines)
 
 
-IssueCode = Literal["not-on-pypi", "lookalike", "new-package", "unknown-version", "yanked-pin", "old-pin"]
+IssueCode = Literal[
+    # A1 package names and pins
+    "not-on-pypi", "lookalike", "new-package", "unknown-version", "yanked-pin", "old-pin",
+    # A3 model files and unsafe loading
+    "pickle-runs-code", "pickle-unknown-import", "pickle-not-checked", "pickle-format", "pickle-load",
+    "unsafe-load", "load-default", "trust-remote-code",
+    # A4 model pinning, A5 notebooks, A6 secrets and services
+    "unpinned-model", "notebook-install", "env-tracked", "env-not-ignored", "example-has-values", "open-service",
+]  # fmt: skip
 
 
 class Ai(BaseModel):
-    """[tool.vulniproof.ai]. Defaults decided by the owner 2026-12-08: A1 warns, never fails unless asked."""
+    """[tool.vulniproof.ai]. Owner decisions 2026-12-08: A1 warns and never fails unless asked; a model file
+    whose pickle imports a command-running callable breaks the policy by default; an unpinned model warns."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -91,7 +100,19 @@ class Ai(BaseModel):
     new_package_days: int = Field(90, ge=0, le=3650, description="first upload younger than this: new-package")
     old_pin_years: float = Field(2, gt=0, le=50, description="pinned version older than the newest by this")
     allow_names: list[str] = Field(default_factory=list, description="names never reported (internal packages)")
-    fail_on: list[IssueCode] = Field(default_factory=list, description="issue codes that break the policy")
+    file_checks: bool = Field(True, description="A3-A6 on the files of a scanned folder (no network)")
+    model_pinning: Literal["required", "warn", "off"] = Field(
+        "warn", description="A4: required breaks the policy on an unpinned model, off hides it"
+    )
+    allow_files: list[str] = Field(
+        default_factory=list, description="globs (relative to the root) whose A3-A6 results are not reported"
+    )
+    fail_on: list[IssueCode] = Field(
+        default_factory=lambda: list[IssueCode](["pickle-runs-code"]), description="issue codes that break the policy"
+    )
+
+    def failing(self) -> set[str]:
+        return set(self.fail_on) | ({"unpinned-model"} if self.model_pinning == "required" else set())
 
 
 class Config(BaseModel):

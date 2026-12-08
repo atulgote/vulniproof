@@ -1,4 +1,5 @@
-"""Find what to scan under a path: requirement files, pyproject.toml, lock files and virtual environments."""
+"""Find what to scan under a path: requirement files, pyproject.toml, lock files, notebooks and virtual
+environments."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from vulniproof.targets import lockfile, venv
 
 SKIP_DIRS = {
     ".git", ".hg", ".svn", "node_modules", "__pycache__", ".tox", ".nox", ".mypy_cache",
-    ".pytest_cache", ".ruff_cache", "site-packages", "dist", "build", ".eggs",
+    ".pytest_cache", ".ruff_cache", "site-packages", "dist", "build", ".eggs", ".ipynb_checkpoints",
 }  # fmt: skip
 
 
@@ -18,6 +19,8 @@ def kind_of_file(name: str) -> str | None:
         return "pyproject"
     if lockfile.is_lockfile(name):
         return "lockfile"
+    if name.lower().endswith(".ipynb"):
+        return "notebook"
     if fnmatch.fnmatch(name.lower(), "*requirements*.txt") or fnmatch.fnmatch(name.lower(), "*constraints*.txt"):
         return "requirements"
     return None

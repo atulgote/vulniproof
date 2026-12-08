@@ -104,10 +104,13 @@ def render(result: ScanResult) -> str:
             results.append(
                 {
                     "ruleId": rid,
-                    "level": i.level if i.level in ("warning", "note") else "warning",
+                    "level": i.level if i.level in ("error", "warning", "note") else "warning",
                     "message": {"text": text},
                     "locations": [{"physicalLocation": {"artifactLocation": {"uri": path}, **region}}],
-                    "partialFingerprints": {"vulniproof/v1": f"{rid}:{i.package}:{i.version or ''}"},
+                    "partialFingerprints": {
+                        "vulniproof/v1": f"{rid}:{i.package}:{i.version or ''}"
+                        + ("" if i.check == "A1" else f":{where}")
+                    },
                 }
             )
     doc = {

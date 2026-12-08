@@ -13,7 +13,7 @@ import pytest
 from recorded import RecordedTransport
 
 from vulniproof import decisions as records
-from vulniproof import install
+from vulniproof import install, pipargs
 from vulniproof.cli import main
 from vulniproof.http import HttpClient
 
@@ -146,7 +146,7 @@ def test_own_options_are_refused(tmp_path: Path) -> None:
 
 def test_requested_names() -> None:
     args = ["-r", "req.txt", "-i", "https://x/simple", "requests==1.0", "--upgrade", "Flask>=2", "git+https://x/y.git"]
-    assert [r.name for r in install.requested(args)] == ["requests", "Flask"]
+    assert [r.name for r in pipargs.requested(args)] == ["requests", "Flask"]
 
 
 def test_cli_passes_pip_options_through(monkeypatch: pytest.MonkeyPatch) -> None:
