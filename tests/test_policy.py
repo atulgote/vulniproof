@@ -203,3 +203,29 @@ def test_markdown_shows_policy_and_deadlines(
     main(["scan", str(tmp_path)], http=http)
     text = capsys.readouterr().out
     assert "## Policy: **breaks the policy**" in text and "(overdue)" in text and "past its deadline" in text
+
+
+def test_the_earliest_of_severity_and_kev_deadlines_applies() -> None:
+    (f,), _, _ = gate(finding(severity=Severity.HIGH, published="2026-12-01", kev=True, kev_date_added="2026-12-01"))
+    assert f.deadline == "2026-12-15"  # KEV 14 days, not High 30 days (planted bug: max instead of min)
+
+
+def test_an_exception_holds_on_its_expiry_day() -> None:
+    cfg = Config.model_validate(
+        {"exceptions": [{"id": "CVE-2026-0001", "owner": "lead", "reason": "r", "expires": TODAY.isoformat()}]}
+    )
+    (f,), breaks, _ = gate(finding(published="2020-01-01"), cfg=cfg)
+    assert f.policy == "excepted" and not breaks
+
+
+def test_who_is_user_name_not_user_email(tmp_path: Path) -> None:
+    import shutil
+    import subprocess
+
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git not installed")
+    subprocess.run([git, "init", "-q", str(tmp_path)], check=True)
+    subprocess.run([git, "-C", str(tmp_path), "config", "user.name", "Pat Tester"], check=True)
+    subprocess.run([git, "-C", str(tmp_path), "config", "user.email", "pat-tester"], check=True)  # no '@' on purpose
+    assert records.who(str(tmp_path)) == "Pat Tester"

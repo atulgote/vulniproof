@@ -11,3 +11,9 @@ responses under tests/data, which keep their sources' terms):
   malicious-packages, Apache-2.0).
 - CISA Known Exploited Vulnerabilities Catalog (https://www.cisa.gov/known-exploited-vulnerabilities-catalog).
 - EPSS scores by FIRST (https://www.first.org/epss).
+- The PyPI JSON API (https://pypi.org): project names, release dates and yanked flags for check A1.
+
+Test files from third parties (in the source distribution only, not in the wheel):
+
+- tests/data/cyclonedx/*.schema.json: the CycloneDX 1.6 JSON schemas, from
+  https://github.com/CycloneDX/specification (tag 1.6.2), Copyright OWASP Foundation, Apache-2.0.

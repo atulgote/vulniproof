@@ -48,3 +48,14 @@ def test_merge_joins_records_of_one_cve_and_keeps_highest_severity() -> None:
     assert f.fixed_versions == ["1.1", "1.2"]
     assert f.next_fix == "1.1"  # 1.1 and 1.2 are different release lines
     assert f.summary == "bad thing"
+
+
+def test_merge_keeps_the_earliest_publication_date() -> None:
+    comp = Component(name="demo", version="1.0", location="requirements.txt")
+    details = {
+        "GHSA-2": {"id": "GHSA-2", "aliases": ["CVE-2021-2"], "published": "2021-06-01T00:00:00Z"},
+        "PYSEC-2": {"id": "PYSEC-2", "aliases": ["CVE-2021-2"], "published": "2021-03-01T00:00:00Z"},
+        "OSV-2": {"id": "OSV-2", "aliases": ["CVE-2021-2"], "published": "2021-09-01T00:00:00Z"},
+    }
+    (f,) = merge([comp], {("PyPI", "demo", "1.0"): ["GHSA-2", "PYSEC-2", "OSV-2"]}, details)
+    assert f.published == "2021-03-01"

@@ -5,6 +5,27 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Hardening: fuzzing, planted bugs, second opinion, schema checks (for 0.1.0a3)
+
+- **Fixed:** a report written to a pipe or a redirected file on Windows (`vulniproof scan --format json >
+  out.json`) used the console code page (cp1252), so JSON / SARIF / CycloneDX could be invalid UTF-8. Output
+  to a pipe or file is now always UTF-8; a console still gets its own encoding. Found by the cross-check.
+- **Fixed:** Markdown table cells could be broken by a bare carriage return, other control characters or
+  Unicode line separators, or by a backslash just before a pipe (text from advisories or file names).
+  Found by fuzzing.
+- `tests/test_fuzz.py` (Hypothesis): requirement strings and files, `pyproject.toml`, lock files,
+  notebooks, install lines, Python code, `.env` and service files (a planted value never appears in an
+  issue), model files (random bytes and random opcode sequences never crash the reader; any plain-data
+  pickle is clean), look-alike matching, Markdown escaping.
+- `tests/test_cyclonedx_schema.py`: SBOM and vulnerability output validated against the official CycloneDX
+  1.6 schema, including generated results with hostile strings.
+- `tests/mutants.py`: 30 planted bugs in policy, merge, the pickle reader, the code / env checks, A1 and
+  the reports; the suite catches 30 of 30 (5 new tests written for the ones first missed).
+- `tests/crosscheck.py`: vulniproof, pip-audit 2.10.0 (OSV service) and OSV-Scanner 2.7.1 on the same
+  pinned files. On 5 files (CIP's 3 requirement files, a 295-package environment and a list of known
+  vulnerable pins) all three report the same 495 advisories, aliases merged: 0 differences.
+- Dev tools added (not runtime dependencies): `hypothesis`, `jsonschema`.
+
 ### A3-A6: model files, code, notebooks, secrets (for 0.1.0a3)
 
 - `scan` reads Python files, notebooks, model files (`.pkl`, `.pickle`, `.pt`, `.pth`, `.ckpt`, `.joblib`,

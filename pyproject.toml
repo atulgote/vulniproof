@@ -67,6 +67,10 @@ strict = true
 files = ["src/vulniproof", "tests"]
 plugins = ["pydantic.mypy"]
 
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*"]  # test-only dependency without type information
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"

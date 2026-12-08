@@ -181,6 +181,8 @@ CODE_CASES = [
      {"trust-remote-code", "unpinned-model"}),
     ("from transformers import AutoModel\nAutoModel.from_pretrained('org/m', revision='" + "a1" * 20 + "')\n", set()),
     ("from transformers import AutoModel\nAutoModel.from_pretrained('org/m', revision='main')\n", {"unpinned-model"}),
+    ("from transformers import AutoModel\nAutoModel.from_pretrained('org/m', revision='" + "a" * 41 + "')\n",
+     {"unpinned-model"}),  # 41 hex characters: not a commit
     ("from transformers import AutoModel\nAutoModel.from_pretrained(name)\n", set()),
     ("from transformers import AutoModel\nAutoModel.from_pretrained('./checkpoints/m')\n", set()),
     ("from transformers import pipeline\npipeline('sentiment-analysis')\n", {"unpinned-model"}),
