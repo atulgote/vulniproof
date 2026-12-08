@@ -43,7 +43,8 @@ to contribute it under the project's licence (Apache-2.0).
 - A new version of a dependency or tool waits **7 days** after its release before it is taken, unless it
   fixes a vulnerability.
 - The dev lock file `requirements-dev.txt` carries hashes; rebuild it with the command in
-  `requirements-dev.in`.
+  `requirements-dev.in`. `requirements-runtime.txt` (the fresh-install CI job) is rebuilt with the command in
+  its header and must pin the same runtime versions (`tests/test_locks.py` checks).
 
 ## Code of conduct
 

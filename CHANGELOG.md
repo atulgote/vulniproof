@@ -5,6 +5,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### User guide, data-source terms, fresh-install test (for 0.1.0rc1)
+
+- `docs/guide.md`: a guide by stage (no project yet, a new project, adding a library, an older project), every
+  command, all settings, reading the report, CI with code scanning, pre-commit, network and privacy.
+- `docs/data-sources.md`: each data source's terms, checked 2026-12-08, and how vulniproof keeps to them.
+- The Markdown report ends with a `Data:` line naming the sources used (EPSS and CC BY 4.0 records ask for
+  credit).
+- CI job `fresh-install` on Linux, Windows and macOS: builds the wheel, installs it into a clean environment
+  from the new hashed `requirements-runtime.txt`, and scans a small AI project; install + scan must take
+  under 5 minutes.
+- The source distribution now includes `docs/` and the lock files (the tests read them).
+
 ### A failed lookup never reads as a clean result (for 0.1.0a3)
 
 - **Fixed:** when a lookup failed (OSV down, no network), the exit code was 2 but the Markdown report still

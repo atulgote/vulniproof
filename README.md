@@ -28,11 +28,15 @@ safe fix pipeline (plan, dry run, apply, verify, restore) with a before / after 
 
 ## Principles
 
-- **What leaves your machine** is package names and versions sent to the public advisory APIs, nothing else.
+- **What leaves your machine** is package names and versions sent to the public advisory APIs, nothing else
+  ([details and each source's terms](docs/data-sources.md)).
 - **A wrong "safe" is worse than no answer.** When vulniproof cannot tell, it says so.
 - **It never blocks your install** of a merely vulnerable package; it informs and records.
 
 ## Install and use
+
+The [user guide](docs/guide.md) walks through each stage (no project yet, a new project, adding a library, an
+older project), every command, the settings, CI and pre-commit.
 
 ```bash
 pip install --pre vulniproof          # test releases; plain `pip install vulniproof` from 16 December 2026
