@@ -1,0 +1,13 @@
+[project]
+name = "sample-app"
+version = "0.1.0"
+dependencies = ["flask>=2.0", "pydantic==2.14.4"]
+
+[project.optional-dependencies]
+ai = ["langflow==1.2.0"]
+
+[dependency-groups]
+test = ["packaging==26.4", {include-group = "other"}]
+
+[build-system]
+requires = ["hatchling"]

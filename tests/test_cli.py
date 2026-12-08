@@ -20,7 +20,5 @@ def test_no_arguments_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_module_entry_point() -> None:
-    out = subprocess.run(
-        [sys.executable, "-m", "vulniproof", "--version"], capture_output=True, text=True, check=True
-    )
+    out = subprocess.run([sys.executable, "-m", "vulniproof", "--version"], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == f"vulniproof {__version__}"

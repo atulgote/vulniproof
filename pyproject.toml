@@ -28,7 +28,10 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "packaging>=24.0",
+    "pydantic>=2.9,<3",
+]
 
 [project.urls]
 Homepage = "https://github.com/atulgote/vulniproof"
@@ -50,7 +53,7 @@ include = ["src/vulniproof", "tests", "LICENSE", "NOTICE", "README.md", "CHANGEL
 packages = ["src/vulniproof"]
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
@@ -62,7 +65,11 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 [tool.mypy]
 strict = true
 files = ["src/vulniproof", "tests"]
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
+
+[tool.vulniproof]
+exclude = ["tests/data"]  # deliberately vulnerable test projects (the must-find set)

@@ -2,3 +2,12 @@ vulniproof
 Copyright 2026 Atul Gote
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Data sources used at run time (nothing from them is bundled in the package except the recorded test
+responses under tests/data, which keep their sources' terms):
+
+- OSV (https://osv.dev): vulnerability records. Each record keeps the licence of its upstream database
+  (for example the GitHub Advisory Database and the PyPA Advisory Database, CC-BY 4.0; OpenSSF
+  malicious-packages, Apache-2.0).
+- CISA Known Exploited Vulnerabilities Catalog (https://www.cisa.gov/known-exploited-vulnerabilities-catalog).
+- EPSS scores by FIRST (https://www.first.org/epss).

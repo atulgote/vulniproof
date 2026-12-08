@@ -1,0 +1,95 @@
+"""The one HTTP client (architecture §3, §6): stdlib urllib, https only, timeouts, retries, size limit."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from typing import Any
+
+from vulniproof import __version__
+
+MAX_BYTES = 64 * 1024 * 1024  # a response bigger than this is refused (hostile input)
+HOST_LIMITS = {"api.osv.dev": 8, "pypi.org": 4, "services.nvd.nist.gov": 1}
+
+
+class HttpError(Exception):
+    """A request failed after its retries; the caller reports the source as failed."""
+
+
+Transport = Callable[[str, str, bytes | None, float], tuple[int, bytes]]
+"""(method, url, body, timeout) -> (status, body). Swapped for recorded responses in tests."""
+
+
+def urllib_transport(method: str, url: str, body: bytes | None, timeout: float) -> tuple[int, bytes]:
+    headers = {"User-Agent": f"vulniproof/{__version__}", "Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)  # noqa: S310 (https checked)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            data: bytes = resp.read(MAX_BYTES + 1)
+            return int(resp.status), data
+    except urllib.error.HTTPError as exc:
+        return int(exc.code), exc.read(64 * 1024)
+
+
+class HttpClient:
+    def __init__(
+        self,
+        transport: Transport | None = None,
+        *,
+        timeout: float = 20.0,
+        retries: int = 3,
+        backoff: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._transport = transport or urllib_transport
+        self._timeout = timeout
+        self._retries = retries
+        self._backoff = backoff
+        self._sleep = sleep
+        self._limits: dict[str, threading.BoundedSemaphore] = {}
+        self._lock = threading.Lock()
+
+    def get_json(self, url: str) -> Any:
+        return self._json("GET", url, None)
+
+    def post_json(self, url: str, payload: Any) -> Any:
+        return self._json("POST", url, json.dumps(payload, sort_keys=True).encode())
+
+    def _slot(self, host: str) -> threading.BoundedSemaphore:
+        with self._lock:
+            if host not in self._limits:
+                self._limits[host] = threading.BoundedSemaphore(HOST_LIMITS.get(host, 4))
+            return self._limits[host]
+
+    def _json(self, method: str, url: str, body: bytes | None) -> Any:
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme != "https":
+            raise HttpError(f"refused non-https URL: {url}")
+        last = ""
+        for attempt in range(self._retries + 1):
+            if attempt:
+                self._sleep(self._backoff * 2 ** (attempt - 1))
+            try:
+                with self._slot(parts.hostname or ""):
+                    status, data = self._transport(method, url, body, self._timeout)
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                last = f"{type(exc).__name__}: {exc}"
+                continue
+            if status == 200:
+                if len(data) > MAX_BYTES:
+                    raise HttpError(f"response larger than {MAX_BYTES} bytes: {url}")
+                try:
+                    return json.loads(data)
+                except ValueError as exc:
+                    raise HttpError(f"not JSON from {url}: {exc}") from exc
+            last = f"HTTP {status}"
+            if status not in (429, 500, 502, 503, 504):
+                break
+        raise HttpError(f"{method} {url} failed: {last}")

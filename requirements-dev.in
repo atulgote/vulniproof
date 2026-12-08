@@ -6,3 +6,6 @@ ruff==0.17.6
 mypy==2.4.1
 build==1.6.1
 twine==7.0.0
+# runtime dependencies (AD-5), locked here too because CI installs the package with --no-deps
+packaging==26.4
+pydantic==2.14.4
