@@ -93,6 +93,7 @@ class RecordingTransport:
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+    sys.path.insert(0, str(Path(__file__).parent))
     from vulniproof.cli import main
     from vulniproof.http import HttpClient
 
@@ -102,7 +103,14 @@ if __name__ == "__main__":
     http = HttpClient(RecordingTransport())
     for specs in (MUST_FIND, MUST_NOT_FIND):
         main(["check", *specs, "--format", "json", "--output", str(DATA.parent / "last.json")], http=http)
-    main(["scan", str(Path(__file__).parent / "data" / "projects"), "--format", "json",
-          "--output", str(DATA.parent / "last.json")], http=http)  # fmt: skip
+    import tempfile
+
+    from projects import make_app
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main(
+            ["scan", str(make_app(Path(tmp))), "--format", "json", "--output", str(DATA.parent / "last.json")],
+            http=http,
+        )
     (DATA.parent / "last.json").unlink()
     print(f"recorded {len(list(DATA.glob('*.json')))} responses")
