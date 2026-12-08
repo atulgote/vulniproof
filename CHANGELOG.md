@@ -3,76 +3,26 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.0rc1 (release candidate; date set when the maintainer tags it)
 
-### Release: SBOM and own scan (for 0.1.0rc1)
+Everything since 0.1.0a2. The planned 0.1.0a3 was not released on its own; its changes are here.
 
-- `release.yml` installs the built wheel into a clean environment (no pip or setuptools inside), writes its
-  CycloneDX SBOM (`vulniproof-<version>.cdx.json`, attached to the GitHub release; not uploaded to PyPI) and
-  scans it with the default policy: a runtime dependency past its deadline stops the release (gate R6).
-- The same step runs in CI on every pull request (Linux), so the release path is tested before a tag.
+### A1: AI-written requirement files
 
-### README (for 0.1.0rc1)
+- New `issues` section in every result (schema `findings/v1`: field added): warnings from checks that are not
+  published advisories. Shown in Markdown ("Checks"), SARIF (rules `vulniproof/A1/<code>`, with file and line)
+  and JSON.
+- A1 on declared packages (requirement files, `pyproject.toml`, lock files, `check`, `install`; not venvs):
+  `not-on-pypi`, `lookalike` (own curated list of ~400 popular and known-distinct names, edit distance or the
+  same letters apart from separators and a python/py prefix), `new-package` (< 90 days), `unknown-version`,
+  `yanked-pin`, `old-pin` (> 2 years before the newest release). Source: PyPI JSON API, names only.
+- Warnings only by default; `[tool.vulniproof.ai] fail_on = [...]` opts in; `allow_names`, thresholds,
+  `lookalike_check = false` and `--no-ai`.
+- Install guard: runs A1 on the resolved set; "did you mean X?" when pip cannot find a name; the replacement
+  for a malicious look-alike is now its real name (design §3.2).
+- `HttpError.status`: a 404 from PyPI means "not on PyPI", never "PyPI is down".
 
-- Badges (CI, OpenSSF Scorecard, PyPI, licence) and a 3-command quick start. Links are absolute, so they
-  work on PyPI too.
-
-### NVD severity add-on, off by default (for 0.1.0rc1)
-
-- `--nvd` (or `nvd = true`, or your own `NVD_API_KEY`): NIST NVD fills in the severity of findings that have
-  none, and only those. NVD's rate limits are kept (6.5 s per request, 0.7 s with a key), at most 50 look-ups
-  per run; a refusal or an outage stops the look-ups and never fails the scan. Values are marked "(NVD)" /
-  `severity_source: "nvd"`, and every report that shows one carries the NVD notice.
-
-### User guide, data-source terms, fresh-install test (for 0.1.0rc1)
-
-- `docs/guide.md`: a guide by stage (no project yet, a new project, adding a library, an older project), every
-  command, all settings, reading the report, CI with code scanning, pre-commit, network and privacy.
-- `docs/data-sources.md`: each data source's terms, checked 2026-12-08, and how vulniproof keeps to them.
-- The Markdown report ends with a `Data:` line naming the sources used (EPSS and CC BY 4.0 records ask for
-  credit).
-- CI job `fresh-install` on Linux, Windows and macOS: builds the wheel, installs it into a clean environment
-  from the new hashed `requirements-runtime.txt`, and scans a small AI project; install + scan must take
-  under 5 minutes.
-- The source distribution now includes `docs/` and the lock files (the tests read them).
-
-### A failed lookup never reads as a clean result (for 0.1.0a3)
-
-- **Fixed:** when a lookup failed (OSV down, no network), the exit code was 2 but the Markdown report still
-  said "Policy: nothing breaks the policy" and "No known vulnerabilities". It now says the policy is **not
-  decided** and that the run is not a clean result.
-- **Fixed:** SARIF now records the run in `invocations`: `executionSuccessful` is false and each error is a
-  tool notification, so a viewer cannot read a failed run as "no results".
-- `vulniproof check requests` (a name without a version) now says how to check a package instead of only
-  "does not exist".
-
-### pre-commit hooks (for 0.1.0a3)
-
-- `.pre-commit-hooks.yaml`: `vulniproof` checks the dependency files a commit changes (the same file names
-  `scan` reads); `vulniproof-scan` scans the whole folder with the AI checks, at the pre-push or manual stage.
-
-### Hardening: fuzzing, planted bugs, second opinion, schema checks (for 0.1.0a3)
-
-- **Fixed:** a report written to a pipe or a redirected file on Windows (`vulniproof scan --format json >
-  out.json`) used the console code page (cp1252), so JSON / SARIF / CycloneDX could be invalid UTF-8. Output
-  to a pipe or file is now always UTF-8; a console still gets its own encoding. Found by the cross-check.
-- **Fixed:** Markdown table cells could be broken by a bare carriage return, other control characters or
-  Unicode line separators, or by a backslash just before a pipe (text from advisories or file names).
-  Found by fuzzing.
-- `tests/test_fuzz.py` (Hypothesis): requirement strings and files, `pyproject.toml`, lock files,
-  notebooks, install lines, Python code, `.env` and service files (a planted value never appears in an
-  issue), model files (random bytes and random opcode sequences never crash the reader; any plain-data
-  pickle is clean), look-alike matching, Markdown escaping.
-- `tests/test_cyclonedx_schema.py`: SBOM and vulnerability output validated against the official CycloneDX
-  1.6 schema, including generated results with hostile strings.
-- `tests/mutants.py`: 30 planted bugs in policy, merge, the pickle reader, the code / env checks, A1 and
-  the reports; the suite catches 30 of 30 (5 new tests written for the ones first missed).
-- `tests/crosscheck.py`: vulniproof, pip-audit 2.10.0 (OSV service) and OSV-Scanner 2.7.1 on the same
-  pinned files. On 5 files (CIP's 3 requirement files, a 295-package environment and a list of known
-  vulnerable pins) all three report the same 495 advisories, aliases merged: 0 differences.
-- Dev tools added (not runtime dependencies): `hypothesis`, `jsonschema`.
-
-### A3-A6: model files, code, notebooks, secrets (for 0.1.0a3)
+### A3-A6: model files, code, notebooks, secrets
 
 - `scan` reads Python files, notebooks, model files (`.pkl`, `.pickle`, `.pt`, `.pth`, `.ckpt`, `.joblib`,
   `.bin`), `.env` files and service scripts. Nothing is imported or run; no network.
@@ -96,20 +46,72 @@ and versions follow [Semantic Versioning](https://semver.org/).
   gains Level and Subject columns. Settings `file_checks`, `model_pinning`, `allow_files`; `--no-ai` turns
   A1 and A3-A6 off.
 
-### A1: AI-written requirement files (for 0.1.0a3)
+### NVD severity add-on, off by default
 
-- New `issues` section in every result (schema `findings/v1`: field added): warnings from checks that are not
-  published advisories. Shown in Markdown ("Checks"), SARIF (rules `vulniproof/A1/<code>`, with file and line)
-  and JSON.
-- A1 on declared packages (requirement files, `pyproject.toml`, lock files, `check`, `install`; not venvs):
-  `not-on-pypi`, `lookalike` (own curated list of ~400 popular and known-distinct names, edit distance or the
-  same letters apart from separators and a python/py prefix), `new-package` (< 90 days), `unknown-version`,
-  `yanked-pin`, `old-pin` (> 2 years before the newest release). Source: PyPI JSON API, names only.
-- Warnings only by default; `[tool.vulniproof.ai] fail_on = [...]` opts in; `allow_names`, thresholds,
-  `lookalike_check = false` and `--no-ai`.
-- Install guard: runs A1 on the resolved set; "did you mean X?" when pip cannot find a name; the replacement
-  for a malicious look-alike is now its real name (design §3.2).
-- `HttpError.status`: a 404 from PyPI means "not on PyPI", never "PyPI is down".
+- `--nvd` (or `nvd = true`, or your own `NVD_API_KEY`): NIST NVD fills in the severity of findings that have
+  none, and only those. NVD's rate limits are kept (6.5 s per request, 0.7 s with a key), at most 50 look-ups
+  per run; a refusal or an outage stops the look-ups and never fails the scan. Values are marked "(NVD)" /
+  `severity_source: "nvd"`, and every report that shows one carries the NVD notice.
+
+### A failed lookup never reads as a clean result
+
+- **Fixed:** when a lookup failed (OSV down, no network), the exit code was 2 but the Markdown report still
+  said "Policy: nothing breaks the policy" and "No known vulnerabilities". It now says the policy is **not
+  decided** and that the run is not a clean result.
+- **Fixed:** SARIF now records the run in `invocations`: `executionSuccessful` is false and each error is a
+  tool notification, so a viewer cannot read a failed run as "no results".
+- `vulniproof check requests` (a name without a version) now says how to check a package instead of only
+  "does not exist".
+
+### pre-commit hooks
+
+- `.pre-commit-hooks.yaml`: `vulniproof` checks the dependency files a commit changes (the same file names
+  `scan` reads); `vulniproof-scan` scans the whole folder with the AI checks, at the pre-push or manual stage.
+
+### Hardening: fuzzing, planted bugs, second opinion, schema checks
+
+- **Fixed:** a report written to a pipe or a redirected file on Windows (`vulniproof scan --format json >
+  out.json`) used the console code page (cp1252), so JSON / SARIF / CycloneDX could be invalid UTF-8. Output
+  to a pipe or file is now always UTF-8; a console still gets its own encoding. Found by the cross-check.
+- **Fixed:** Markdown table cells could be broken by a bare carriage return, other control characters or
+  Unicode line separators, or by a backslash just before a pipe (text from advisories or file names).
+  Found by fuzzing.
+- `tests/test_fuzz.py` (Hypothesis): requirement strings and files, `pyproject.toml`, lock files,
+  notebooks, install lines, Python code, `.env` and service files (a planted value never appears in an
+  issue), model files (random bytes and random opcode sequences never crash the reader; any plain-data
+  pickle is clean), look-alike matching, Markdown escaping.
+- `tests/test_cyclonedx_schema.py`: SBOM and vulnerability output validated against the official CycloneDX
+  1.6 schema, including generated results with hostile strings.
+- `tests/mutants.py`: 30 planted bugs in policy, merge, the pickle reader, the code / env checks, A1 and
+  the reports; the suite catches 30 of 30 (5 new tests written for the ones first missed).
+- `tests/crosscheck.py`: vulniproof, pip-audit 2.10.0 (OSV service) and OSV-Scanner 2.7.1 on the same
+  pinned files. On 5 files (CIP's 3 requirement files, a 295-package environment and a list of known
+  vulnerable pins) all three report the same 495 advisories, aliases merged: 0 differences.
+- Dev tools added (not runtime dependencies): `hypothesis`, `jsonschema`.
+
+### User guide, data-source terms, fresh-install test
+
+- `docs/guide.md`: a guide by stage (no project yet, a new project, adding a library, an older project), every
+  command, all settings, reading the report, CI with code scanning, pre-commit, network and privacy.
+- `docs/data-sources.md`: each data source's terms, checked 2026-12-08, and how vulniproof keeps to them.
+- The Markdown report ends with a `Data:` line naming the sources used (EPSS and CC BY 4.0 records ask for
+  credit).
+- CI job `fresh-install` on Linux, Windows and macOS: builds the wheel, installs it into a clean environment
+  from the new hashed `requirements-runtime.txt`, and scans a small AI project; install + scan must take
+  under 5 minutes.
+- The source distribution now includes `docs/` and the lock files (the tests read them).
+
+### README
+
+- Badges (CI, OpenSSF Scorecard, PyPI, licence) and a 3-command quick start. Links are absolute, so they
+  work on PyPI too.
+
+### Release: SBOM and own scan
+
+- `release.yml` installs the built wheel into a clean environment (no pip or setuptools inside), writes its
+  CycloneDX SBOM (`vulniproof-<version>.cdx.json`, attached to the GitHub release; not uploaded to PyPI) and
+  scans it with the default policy: a runtime dependency past its deadline stops the release (gate R6).
+- The same step runs in CI on every pull request (Linux), so the release path is tested before a tag.
 
 ## 0.1.0a2
 
