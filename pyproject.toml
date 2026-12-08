@@ -70,6 +70,3 @@ plugins = ["pydantic.mypy"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
-
-[tool.vulniproof]
-exclude = ["tests/data"]  # deliberately vulnerable test projects (the must-find set)

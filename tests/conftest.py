@@ -11,8 +11,6 @@ from recorded import RecordedTransport
 
 from vulniproof.http import HttpClient
 
-PROJECT = Path(__file__).parent / "data" / "projects" / "app"
-
 
 @pytest.fixture
 def transport() -> RecordedTransport:
@@ -25,5 +23,7 @@ def http(transport: RecordedTransport) -> HttpClient:
 
 
 @pytest.fixture
-def project() -> Path:
-    return PROJECT
+def project(tmp_path: Path) -> Path:
+    from projects import make_app
+
+    return make_app(tmp_path / "sample")
