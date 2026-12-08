@@ -20,8 +20,6 @@ import tempfile
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from packaging.requirements import InvalidRequirement, Requirement
-
 from vulniproof import decisions as records
 from vulniproof.ai import a1
 from vulniproof.ai.a1 import lookalike
@@ -30,20 +28,12 @@ from vulniproof.http import HttpClient, HttpError
 from vulniproof.model import Component, Decision, Finding
 from vulniproof.names import normalize
 from vulniproof.output import markdown
+from vulniproof.pipargs import requested
 from vulniproof.scan import collect_specs, evaluate
 from vulniproof.sources import osv
 
 EXIT_OK, EXIT_ERROR, EXIT_MALICIOUS = 0, 2, 3
 WHERE = "pip install (resolved)"
-# pip install options that take a value: the value is not a requirement.
-_VALUE_OPTS = {
-    "-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target", "--platform",
-    "--python-version", "--implementation", "--abi", "--root", "--prefix", "--src", "-i", "--index-url",
-    "--extra-index-url", "-f", "--find-links", "--upgrade-strategy", "--progress-bar", "-C", "--config-settings",
-    "--global-option", "--no-binary", "--only-binary", "--log", "--proxy", "--retries", "--timeout",
-    "--exists-action", "--trusted-host", "--cert", "--client-cert", "--cache-dir", "--python", "--report",
-    "--keyring-provider", "--group", "--root-user-action",
-}  # fmt: skip
 _OWN_OPTS = {"--dry-run", "--report", "--only-binary", "--no-binary"}
 
 Runner = Callable[[list[str]], int]
@@ -65,25 +55,6 @@ def pip_command(pip_args: Sequence[str]) -> list[str]:
         ):
             cmd += ["--python", exe]
     return cmd
-
-
-def requested(pip_args: Sequence[str]) -> list[Requirement]:
-    out: list[Requirement] = []
-    skip = False
-    for arg in pip_args:
-        if skip:
-            skip = False
-            continue
-        if arg.startswith("-"):
-            skip = arg in _VALUE_OPTS
-            continue
-        if "://" in arg or os.path.exists(arg):
-            continue
-        try:
-            out.append(Requirement(arg))
-        except InvalidRequirement:
-            continue
-    return out
 
 
 def resolved(report: dict[str, Any]) -> tuple[list[Component], list[str]]:

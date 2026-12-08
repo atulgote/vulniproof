@@ -125,14 +125,14 @@ class TargetInfo(BaseModel):
 
 
 class Issue(BaseModel):
-    """A result of a check (A1-A7) that is not a published advisory: a look-alike name, a package not on PyPI,
-    an old or yanked pin ... Shown as a warning; it breaks the policy only when [tool.vulniproof.ai] fail_on
-    names its code."""
+    """A result of a check (A1-A7) that is not a published advisory: a look-alike name, a model file that runs
+    code, an unpinned model, a committed .env file ... It breaks the policy only when [tool.vulniproof.ai]
+    fail_on names its code (default: pickle-runs-code)."""
 
     check: str = Field(description="A1 ... A7")
-    code: str = Field(description="lookalike | not-on-pypi | new-package | unknown-version | yanked-pin | old-pin")
-    level: str = Field("warning", description="warning | note")
-    package: str
+    code: str = Field(description="the result, e.g. lookalike, pickle-runs-code, unpinned-model, env-tracked")
+    level: str = Field("warning", description="error | warning | note")
+    package: str = Field(description="what it is about: a package, a model, a file or a setting (never a value)")
     version: str | None = None
     locations: list[str] = Field(default_factory=list, description="file or file:line, relative to the root")
     message: str

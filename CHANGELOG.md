@@ -5,6 +5,30 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### A3-A6: model files, code, notebooks, secrets (for 0.1.0a3)
+
+- `scan` reads Python files, notebooks, model files (`.pkl`, `.pickle`, `.pt`, `.pth`, `.ckpt`, `.joblib`,
+  `.bin`), `.env` files and service scripts. Nothing is imported or run; no network.
+- **A3 model files:** a restricted unpickler in which every global, extension code and persistent id becomes
+  an inert stub and only a stub may be called or built; opcodes are counted (5 million), reads are clamped,
+  large data items are skipped in chunks, frames over 64 MiB are refused, and joblib arrays stored inside the
+  stream are stepped over. Plain pickles, several pickles in a row (legacy torch), zip-based torch files and
+  joblib files compressed with gzip, zlib, bz2, xz or lzma. `pickle-runs-code` (an error) **breaks the policy
+  by default** (owner decision 2026-12-08); `pickle-unknown-import`, `pickle-not-checked` warn;
+  `pickle-format` is a note. `.bin`, `.pth` and `.ckpt` files are read only when they have a pickle or zip
+  header (`.pth` path files in site-packages, tokenizer files and TensorFlow checkpoints are not pickles).
+- **A3 code:** `pickle-load`, `unsafe-load` (`weights_only=False`), `load-default` (note), `trust-remote-code`.
+- **A4:** `unpinned-model`: Hugging Face loads without a 40-character commit as `revision`;
+  `[tool.vulniproof.ai] model_pinning = "required" | "warn" | "off"`.
+- **A5:** notebooks are scan targets: `!pip` / `%pip` / `uv pip install` requirements are components (OSV and
+  A1) and each install line is a `notebook-install` note. An empty notebook file is not an error.
+- **A6:** `env-tracked`, `env-not-ignored` (read-only git), `example-has-values` (key names only),
+  `open-service`, and risky settings by key name. A planted-secret test checks that no value reaches the
+  Markdown, JSON, SARIF or CycloneDX output.
+- `Issue.level` may be `error`; SARIF uses it, and A3-A6 fingerprints include the location. Markdown "Checks"
+  gains Level and Subject columns. Settings `file_checks`, `model_pinning`, `allow_files`; `--no-ai` turns
+  A1 and A3-A6 off.
+
 ### A1: AI-written requirement files (for 0.1.0a3)
 
 - New `issues` section in every result (schema `findings/v1`: field added): warnings from checks that are not

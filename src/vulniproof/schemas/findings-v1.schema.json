@@ -306,7 +306,7 @@
       "type": "object"
     },
     "Issue": {
-      "description": "A result of a check (A1-A7) that is not a published advisory: a look-alike name, a package not on PyPI,\nan old or yanked pin ... Shown as a warning; it breaks the policy only when [tool.vulniproof.ai] fail_on\nnames its code.",
+      "description": "A result of a check (A1-A7) that is not a published advisory: a look-alike name, a model file that runs\ncode, an unpinned model, a committed .env file ... It breaks the policy only when [tool.vulniproof.ai]\nfail_on names its code (default: pickle-runs-code).",
       "properties": {
         "check": {
           "description": "A1 ... A7",
@@ -314,13 +314,13 @@
           "type": "string"
         },
         "code": {
-          "description": "lookalike | not-on-pypi | new-package | unknown-version | yanked-pin | old-pin",
+          "description": "the result, e.g. lookalike, pickle-runs-code, unpinned-model, env-tracked",
           "title": "Code",
           "type": "string"
         },
         "level": {
           "default": "warning",
-          "description": "warning | note",
+          "description": "error | warning | note",
           "title": "Level",
           "type": "string"
         },
@@ -337,6 +337,7 @@
           "type": "string"
         },
         "package": {
+          "description": "what it is about: a package, a model, a file or a setting (never a value)",
           "title": "Package",
           "type": "string"
         },

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from vulniproof.model import Component, Unchecked
+from vulniproof.model import Component, Issue, Unchecked
 
 MAX_FILE_BYTES = 20 * 1024 * 1024  # a manifest larger than this is refused (hostile input)
 
@@ -13,6 +13,7 @@ MAX_FILE_BYTES = 20 * 1024 * 1024  # a manifest larger than this is refused (hos
 class Inventory:
     components: list[Component] = field(default_factory=list)
     unchecked: list[Unchecked] = field(default_factory=list)
+    issues: list[Issue] = field(default_factory=list)
 
 
 class TargetError(Exception):

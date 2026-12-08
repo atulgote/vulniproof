@@ -7,11 +7,12 @@ import os
 from collections.abc import Callable
 
 from vulniproof import __version__
+from vulniproof.ai import files
 from vulniproof.http import HttpClient, HttpError
 from vulniproof.merge import merge
 from vulniproof.model import Component, ScanResult, SourceInfo, TargetInfo
 from vulniproof.sources import epss, kev, osv
-from vulniproof.targets import Inventory, TargetError, discover, lockfile, pyproject, requirements, venv
+from vulniproof.targets import Inventory, TargetError, discover, lockfile, notebook, pyproject, requirements, venv
 from vulniproof.targets.spec import from_requirement
 
 READERS: dict[str, Callable[[str, str], Inventory]] = {
@@ -19,6 +20,7 @@ READERS: dict[str, Callable[[str, str], Inventory]] = {
     "pyproject": pyproject.inventory,
     "lockfile": lockfile.inventory,
     "venv": venv.inventory,
+    "notebook": notebook.inventory,
 }
 
 
@@ -26,8 +28,9 @@ def _now() -> str:
     return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat()
 
 
-def collect(paths: list[str], exclude: list[str] | None = None) -> ScanResult:
-    """Inventory only (no network)."""
+def collect(paths: list[str], exclude: list[str] | None = None, *, ai: bool = False) -> ScanResult:
+    """Inventory only (no network). `ai`: keep the A5 notebook notes, and a folder holding only files the A3-A6
+    checks read (code, models, .env) is not 'nothing to scan'."""
     result = ScanResult(tool_version=__version__, generated_at=_now(), root=", ".join(paths))
     for path in paths:
         if not os.path.exists(path):
@@ -35,7 +38,7 @@ def collect(paths: list[str], exclude: list[str] | None = None) -> ScanResult:
             continue
         root = path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path))
         targets = discover.discover(path, exclude)
-        if not targets:
+        if not targets and not (ai and files.any_files(path, exclude)):
             result.errors.append(f"{path}: nothing to scan (no requirement, pyproject, lock file or venv found)")
         for kind, target in targets:
             rel = os.path.relpath(target, root).replace(os.sep, "/")
@@ -49,6 +52,8 @@ def collect(paths: list[str], exclude: list[str] | None = None) -> ScanResult:
                 info.components = len(inv.components)
                 result.components += inv.components
                 result.unchecked += inv.unchecked
+                if ai:
+                    result.issues += inv.issues
             result.targets.append(info)
     return result
 

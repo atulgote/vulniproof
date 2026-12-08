@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from vulniproof import __version__, install
 from vulniproof import decisions as records
 from vulniproof import policy as policy_engine
-from vulniproof.ai import a1
+from vulniproof.ai import a1, local
 from vulniproof.config import DECISIONS_FILE, ConfigError
 from vulniproof.config import load as load_config
 from vulniproof.http import HttpClient
@@ -47,7 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
             "findings at least that bad; every malicious or KEV finding fails too. 'none' never fails",
         )
         p.add_argument("--no-enrich", action="store_true", help="skip CISA KEV and FIRST EPSS")
-        p.add_argument("--no-ai", action="store_true", help="skip the A1 check of declared packages (PyPI look-ups)")
+        p.add_argument(
+            "--no-ai",
+            action="store_true",
+            help="skip the AI checks: A1 package names (PyPI look-ups) and, on scan, A3-A6 on code, notebooks, model "
+            "files, .env files and service scripts",
+        )
 
     scan = sub.add_parser("scan", help="scan a project folder, a requirement / lock file or a virtual environment")
     scan.add_argument("paths", nargs="*", default=["."], metavar="PATH")
@@ -137,8 +142,9 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
             print(f"vulniproof: error: {err}", file=sys.stderr)
         return EXIT_ERROR if result.errors else EXIT_OK
     fail_on = args.fail_on or cfg.policy.fail_on
+    ai_files = args.command == "scan" and cfg.ai.file_checks and not args.no_ai
     if args.command == "scan":
-        result = collect(list(args.paths), [*cfg.exclude, *args.exclude])
+        result = collect(list(args.paths), [*cfg.exclude, *args.exclude], ai=ai_files)
     else:
         files = [i for i in args.items if not _is_spec(i)]
         specs = [i for i in args.items if _is_spec(i)]
@@ -156,6 +162,8 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         evaluate(result, client, enrich=cfg.enrich and not args.no_enrich)
     if cfg.ai.lookalike_check and not args.no_ai and not result.errors:
         a1.run(result, client, cfg.ai)
+    if ai_files and not result.errors:
+        local.run(result, list(args.paths), cfg.ai, [*cfg.exclude, *args.exclude])
     pol = policy_engine.apply(
         result,
         cfg,

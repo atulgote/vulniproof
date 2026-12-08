@@ -3,8 +3,8 @@
 Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects, with evidence.
 
 > **Status: test releases.** `0.1.0a2` scans, checks, applies a policy, writes an SBOM and guards installs; the
-> AI check A1 is in `main` for `0.1.0a3`. The first full release, `0.1.0`, is planned for **16 December 2026**.
-> Features below marked *(0.1.0)* are still being built.
+> AI checks A1 and A3-A6 are in `main` for `0.1.0a3`. The first full release, `0.1.0`, is planned for
+> **16 December 2026**.
 
 ## What 0.1.0 will do
 
@@ -18,10 +18,10 @@ Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects,
 - **Install guard:** `vulniproof install <package>` shows the known vulnerabilities first, **always installs**
   (you decide), and records what was installed with known findings. The one exception: a package reported
   **malicious** is not installed unless you name it with `--allow-malicious <name>`.
-- **AI/ML checks:** invented or look-alike package names in AI-written requirement files (A1, now); *(0.1.0)*:
-  `pip install` lines in notebooks, pickle model files that run code when loaded (inspected without loading them), Hugging Face
-  models loaded without a pinned revision, and `.env` / config hygiene (key names only; values are never read
-  into a report).
+- **AI/ML checks:** invented or look-alike package names in AI-written requirement files (A1); pickle model
+  files that run code when loaded, inspected without loading them, and unsafe loading in code (A3); Hugging
+  Face models loaded without a pinned commit (A4); `pip install` lines in notebooks (A5); `.env` files and
+  services started open (A6: key names only, a value never appears in a report).
 
 Later versions add an offline database, VEX, ML stack compatibility profiles, container images, and a
 safe fix pipeline (plan, dry run, apply, verify, restore) with a before / after receipt per fix.
@@ -105,11 +105,45 @@ Warnings do not change the exit code unless you ask for it:
 
 ```toml
 [tool.vulniproof.ai]
-fail_on = ["lookalike", "not-on-pypi"]   # codes that break the policy (default: none)
+fail_on = ["pickle-runs-code", "lookalike", "not-on-pypi"]   # codes that break the policy (default: pickle-runs-code)
 allow_names = ["our-internal-lib"]       # never reported (packages from a private index)
 new_package_days = 90
 old_pin_years = 2
 lookalike_check = true                   # false (or --no-ai) turns A1 off
+```
+
+### Checks A3-A6 (model files, code, notebooks, secrets): `scan` only, no network
+
+`vulniproof scan` also reads the folder's Python files, notebooks, model files, `.env` files and service
+scripts (Dockerfiles, compose files, shell scripts). Nothing is imported or run: code is parsed with `ast`,
+and a model file's pickle is read by a restricted reader in which everything the file names becomes an
+inert stand-in. A folder that holds only such files is scanned too.
+
+| Check | Code | Level | Meaning |
+| --- | --- | --- | --- |
+| A3 | `pickle-runs-code` | error | The model file's pickle imports something that runs commands, opens files or sockets, or loads more code (`os.system`, `subprocess`, `builtins.eval` ...). **Breaks the policy by default.** |
+| A3 | `pickle-unknown-import` | warning | It imports from a module that is not a known model library: check where the file came from |
+| A3 | `pickle-not-checked` | warning | Could not be read to the end (damaged, too large, lz4): load it only if you trust its source |
+| A3 | `pickle-format` | note | Nothing dangerous, but it is a pickle: prefer safetensors |
+| A3 | `pickle-load` | warning | Code calls `pickle.load`, `joblib.load`, `pandas.read_pickle`, `numpy.load(allow_pickle=True)` ... |
+| A3 | `unsafe-load` | warning | `torch.load(weights_only=False)`, or `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` set |
+| A3 | `load-default` | note | `torch.load` without `weights_only`: safe only on torch 2.6 or later |
+| A3 | `trust-remote-code` | warning | `trust_remote_code=True`, `--trust-remote-code` or `TRUST_REMOTE_CODE=1`: code downloaded with the model runs |
+| A4 | `unpinned-model` | warning | `from_pretrained`, `pipeline`, `snapshot_download`, `hf_hub_download`, `load_dataset`, `SentenceTransformer` without `revision="<40-character commit>"` (a branch or tag can be moved). Names held in variables are not reported. |
+| A5 | `notebook-install` | note | `!pip install` / `%pip install` in a notebook; the packages are scanned like any other dependency |
+| A6 | `env-tracked` | warning | A `.env` file is committed to git |
+| A6 | `env-not-ignored` | warning | A `.env` file is not ignored by git |
+| A6 | `example-has-values` | warning | `.env.example` (or sample / template) holds what looks like a real value for a key such as `*_KEY`, `*_TOKEN`, `*_PASSWORD` (the key names are reported) |
+| A6 | `open-service` | warning / note | Jupyter with an empty token, Gradio `share=True`, the Ray dashboard on 0.0.0.0 (warnings); Jupyter, MLflow or Gradio listening on 0.0.0.0 (notes: normal in a container) |
+
+Git is asked read-only (`git ls-files`, `git check-ignore`, with `core.fsmonitor` off). Settings:
+
+```toml
+[tool.vulniproof.ai]
+fail_on = ["pickle-runs-code"]   # the default; add codes to fail on more, [] to fail on none
+model_pinning = "warn"           # "required": an unpinned model breaks the policy; "off": not reported
+allow_files = ["tests/fixtures/*"]   # A3-A6 results for these paths are not shown
+file_checks = true               # false (or --no-ai) turns A3-A6 off
 ```
 
 ### Install guard
