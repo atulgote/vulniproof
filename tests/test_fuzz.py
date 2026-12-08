@@ -137,17 +137,17 @@ def test_python_code(source: str) -> None:
         assert issue.locations and issue.check in ("A3", "A4", "A6")
 
 
-SECRET = "zq-PLANTED-9e1b"  # noqa: S105 - planted; must never appear in a message
+PLANTED = "zq-PLANTED-9e1b"  # a planted value: must never appear in a message
 
 
 @FUZZ
 @given(st.lists(st.tuples(st.from_regex(r"[A-Za-z_][A-Za-z0-9_]{0,20}", fullmatch=True), any_text), max_size=8),
        st.sampled_from([".env", ".env.example", "prod.env", ".env.sample"]))  # fmt: skip
 def test_env_files_never_echo_values(pairs: list[tuple[str, str]], name: str) -> None:
-    body = "".join(f"{k}={SECRET}{v.splitlines()[0] if v.splitlines() else ''}\n" for k, v in pairs)
+    body = "".join(f"{k}={PLANTED}{v.splitlines()[0] if v.splitlines() else ''}\n" for k, v in pairs)
     path = _write(body, name)
     for issue in local.env_file(path, name, None):
-        assert SECRET not in issue.model_dump_json()
+        assert PLANTED not in issue.model_dump_json()
 
 
 @FUZZ
