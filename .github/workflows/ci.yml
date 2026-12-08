@@ -145,6 +145,28 @@ jobs:
           grep -q 'CVE-' report.md                       # the scan looked the pins up and found something
           grep -q 'unpinned-model' report.md             # the file checks ran
           [ "${status:-0}" = 0 ] && [ "$took" -lt 300 ]
+      - name: SBOM of the package as installed, and its own scan (the release.yml step, run on every PR)
+        if: runner.os == 'Linux'
+        env:
+          TAG: v0.0.0-ci
+        run: |
+          python -m venv --without-pip "$RUNNER_TEMP/installed"
+          pip=(python -m pip --python "$RUNNER_TEMP/installed/bin/python")
+          "${pip[@]}" install --quiet --require-hashes -r requirements-runtime.txt
+          "${pip[@]}" install --quiet --no-deps dist/*.whl
+          "${pip[@]}" check
+          mkdir sbom
+          "$RUNNER_TEMP/installed/bin/vulniproof" sbom "$RUNNER_TEMP/installed" -o "sbom/vulniproof-${TAG#v}.cdx.json"
+          "$RUNNER_TEMP/installed/bin/vulniproof" scan "$RUNNER_TEMP/installed" --no-ai --fail-on deadline \
+            -o sbom/own-scan.md
+          cat sbom/own-scan.md >> "$GITHUB_STEP_SUMMARY"
+          python - sbom/vulniproof-0.0.0-ci.cdx.json <<'EOF'
+          import json, sys
+          doc = json.load(open(sys.argv[1], encoding="utf-8"))
+          names = {c["name"] for c in doc["components"]}
+          assert doc["bomFormat"] == "CycloneDX" and "vulniproof" in names and "pip" not in names, names
+          print(sorted(names))
+          EOF
 
   zizmor:
     name: Workflow audit (zizmor)

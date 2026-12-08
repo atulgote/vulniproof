@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Release: SBOM and own scan (for 0.1.0rc1)
+
+- `release.yml` installs the built wheel into a clean environment (no pip or setuptools inside), writes its
+  CycloneDX SBOM (`vulniproof-<version>.cdx.json`, attached to the GitHub release; not uploaded to PyPI) and
+  scans it with the default policy: a runtime dependency past its deadline stops the release (gate R6).
+- The same step runs in CI on every pull request (Linux), so the release path is tested before a tag.
+
 ### README (for 0.1.0rc1)
 
 - Badges (CI, OpenSSF Scorecard, PyPI, licence) and a 3-command quick start. Links are absolute, so they
