@@ -46,7 +46,12 @@ def render(result: ScanResult) -> str:
         lines += [f"- {_cell(e)}" for e in result.errors] + [""]
     pol = result.policy
     if pol is not None:
-        verdict = "**breaks the policy**" if pol.breaks else "nothing breaks the policy"
+        if pol.breaks:
+            verdict = "**breaks the policy**"
+        elif result.errors:
+            verdict = "**not decided** (see Errors: a clean result needs every lookup to work)"
+        else:
+            verdict = "nothing breaks the policy"
         lines += [
             f"## Policy: {verdict}",
             "",
@@ -78,6 +83,8 @@ def render(result: ScanResult) -> str:
                 f"| {_cell(fix)} | {_cell(_deadline(f))} | {_cell(', '.join(f.locations))} |"
             )
         lines.append("")
+    elif result.errors:
+        lines += ["No findings to show, but this is **not** a clean result: see Errors.", ""]
     else:
         lines += ["No known vulnerabilities in the checked components.", ""]
     if result.issues:

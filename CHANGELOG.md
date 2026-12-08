@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### A failed lookup never reads as a clean result (for 0.1.0a3)
+
+- **Fixed:** when a lookup failed (OSV down, no network), the exit code was 2 but the Markdown report still
+  said "Policy: nothing breaks the policy" and "No known vulnerabilities". It now says the policy is **not
+  decided** and that the run is not a clean result.
+- **Fixed:** SARIF now records the run in `invocations`: `executionSuccessful` is false and each error is a
+  tool notification, so a viewer cannot read a failed run as "no results".
+- `vulniproof check requests` (a name without a version) now says how to check a package instead of only
+  "does not exist".
+
 ### pre-commit hooks (for 0.1.0a3)
 
 - `.pre-commit-hooks.yaml`: `vulniproof` checks the dependency files a commit changes (the same file names

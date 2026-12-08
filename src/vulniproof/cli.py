@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from collections.abc import Sequence
 
@@ -91,6 +92,10 @@ def install_parser() -> argparse.ArgumentParser:
     return p
 
 
+# A bare project name (no path, not a requirement or lock file name): `check requests` means a package.
+_NAME = re.compile(r"^(?!.*\.(?:txt|in|toml|lock|cfg)$)[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9,._-]*\])?$")
+
+
 def _is_spec(item: str) -> bool:
     return any(op in item for op in ("==", ">=", "<=", "~=", "!=", "===")) or ("@" in item and "://" in item)
 
@@ -161,6 +166,11 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         elif specs:
             result = collect_specs(specs)
         result.root = " ".join(args.items)
+        hint = " (to check a package, give a version: name==1.2.3)"
+        result.errors = [
+            e + hint if e.endswith(": does not exist") and _NAME.match(e.removesuffix(": does not exist")) else e
+            for e in result.errors
+        ]
     client = http or HttpClient()
     if result.components:
         evaluate(result, client, enrich=cfg.enrich and not args.no_enrich)

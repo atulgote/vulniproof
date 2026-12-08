@@ -126,6 +126,16 @@ def render(result: ScanResult) -> str:
                         "rules": list(rules.values()),
                     }
                 },
+                # A failed lookup is a failed run, never an empty one: code scanning must not read "no
+                # results" as "everything fixed".
+                "invocations": [
+                    {
+                        "executionSuccessful": not result.errors,
+                        "toolExecutionNotifications": [
+                            {"level": "error", "message": {"text": e}} for e in result.errors
+                        ],
+                    }
+                ],
                 "results": results,
             }
         ],
