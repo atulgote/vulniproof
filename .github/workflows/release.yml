@@ -35,10 +35,31 @@ jobs:
           python -m build
           twine check --strict dist/*
           (cd dist && sha256sum *)
+      - name: SBOM of the package as installed, and its own scan (gate R6)
+        # Kept out of dist/: everything in dist/ is uploaded to the package index.
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # No pip / setuptools inside: the SBOM lists vulniproof and its runtime dependencies only.
+          python -m venv --without-pip "$RUNNER_TEMP/installed"
+          pip=(python -m pip --python "$RUNNER_TEMP/installed/bin/python")
+          "${pip[@]}" install --quiet --require-hashes -r requirements-runtime.txt
+          "${pip[@]}" install --quiet --no-deps dist/*.whl
+          "${pip[@]}" check
+          mkdir sbom
+          "$RUNNER_TEMP/installed/bin/vulniproof" sbom "$RUNNER_TEMP/installed" -o "sbom/vulniproof-${TAG#v}.cdx.json"
+          "$RUNNER_TEMP/installed/bin/vulniproof" scan "$RUNNER_TEMP/installed" --no-ai --fail-on deadline \
+            -o sbom/own-scan.md
+          cat sbom/own-scan.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/
           if-no-files-found: error
 
   testpypi:
@@ -86,7 +107,11 @@ jobs:
         with:
           name: dist
           path: dist/
-      - name: Create release with the built files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: sbom/
+      - name: Create release with the built files and the SBOM
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -94,4 +119,5 @@ jobs:
         run: |
           prerelease=""
           case "$TAG" in *a*|*b*|*rc*) prerelease="--prerelease" ;; esac
-          gh release create "$TAG" dist/* --repo "$REPO" --title "vulniproof $TAG" --generate-notes $prerelease
+          gh release create "$TAG" dist/* sbom/*.cdx.json --repo "$REPO" --title "vulniproof $TAG" \
+            --generate-notes $prerelease
