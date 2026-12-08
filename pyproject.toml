@@ -47,7 +47,7 @@ vulniproof = "vulniproof.cli:main"
 path = "src/vulniproof/__init__.py"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/vulniproof", "tests", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "pyproject.toml"]
+include = ["src/vulniproof", "tests", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "pyproject.toml", ".pre-commit-hooks.yaml"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vulniproof"]

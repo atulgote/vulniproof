@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### pre-commit hooks (for 0.1.0a3)
+
+- `.pre-commit-hooks.yaml`: `vulniproof` checks the dependency files a commit changes (the same file names
+  `scan` reads); `vulniproof-scan` scans the whole folder with the AI checks, at the pre-push or manual stage.
+
 ### Hardening: fuzzing, planted bugs, second opinion, schema checks (for 0.1.0a3)
 
 - **Fixed:** a report written to a pipe or a redirected file on Windows (`vulniproof scan --format json >

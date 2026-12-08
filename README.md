@@ -146,6 +146,19 @@ allow_files = ["tests/fixtures/*"]   # A3-A6 results for these paths are not sho
 file_checks = true               # false (or --no-ai) turns A3-A6 off
 ```
 
+### pre-commit
+
+```yaml
+# .pre-commit-config.yaml
+- repo: https://github.com/atulgote/vulniproof
+  rev: v0.1.0
+  hooks:
+    - id: vulniproof        # on commit: the requirement, pyproject.toml and lock files you changed
+    - id: vulniproof-scan   # on push (or `pre-commit run vulniproof-scan --hook-stage manual`): the whole folder
+```
+
+Both hooks use the network (OSV, PyPI) and your `[tool.vulniproof]` policy decides whether they fail.
+
 ### Install guard
 
 `vulniproof install` resolves the full set with `pip install --dry-run --report` using wheels only, so no
