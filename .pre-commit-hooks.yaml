@@ -1,0 +1,25 @@
+# pre-commit hooks (https://pre-commit.com). In your .pre-commit-config.yaml:
+#
+#   - repo: https://github.com/atulgote/vulniproof
+#     rev: v0.1.0           # a release tag
+#     hooks:
+#       - id: vulniproof    # dependency files you change: OSV advisories, policy, A1
+#       - id: vulniproof-scan   # optional: the whole folder, A1-A6 (code, notebooks, models, .env)
+#
+# Both need the network (OSV, PyPI); the policy in pyproject.toml / vulniproof.toml decides the exit code.
+- id: vulniproof
+  name: vulniproof (dependency files)
+  description: Check changed requirement files, pyproject.toml and lock files for known vulnerabilities, malicious and look-alike packages.
+  entry: vulniproof check
+  language: python
+  files: (^|/)([^/]*requirements[^/]*\.txt|[^/]*constraints[^/]*\.txt|requirements/[^/]+\.txt|pyproject\.toml|uv\.lock|pylock(\.[^/]+)?\.toml)$
+  pass_filenames: true
+  require_serial: true
+- id: vulniproof-scan
+  name: vulniproof scan (whole project)
+  description: Scan the project folder; includes the AI checks on code, notebooks, model files and .env files.
+  entry: vulniproof scan .
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [pre-push, manual]
