@@ -18,6 +18,7 @@ from vulniproof.config import load as load_config
 from vulniproof.http import HttpClient
 from vulniproof.output import cyclonedx, jsonout, markdown, sarif
 from vulniproof.scan import collect, collect_specs, evaluate
+from vulniproof.sources import nvd
 
 EXIT_OK, EXIT_POLICY, EXIT_ERROR = 0, 1, 2
 FAIL_ON = ["deadline", "none", "malicious", "kev", "critical", "high", "medium", "low", "any"]
@@ -48,6 +49,13 @@ def build_parser() -> argparse.ArgumentParser:
             "findings at least that bad; every malicious or KEV finding fails too. 'none' never fails",
         )
         p.add_argument("--no-enrich", action="store_true", help="skip CISA KEV and FIRST EPSS")
+        p.add_argument(
+            "--nvd",
+            action="store_true",
+            help="ask NIST NVD for the severity of findings that have none (rate-limited: about 6.5 s per CVE, 0.7 s "
+            "with your own NVD_API_KEY, which also turns this on). This product uses the NVD API but is not "
+            "endorsed or certified by the NVD",
+        )
         p.add_argument(
             "--no-ai",
             action="store_true",
@@ -173,7 +181,9 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         ]
     client = http or HttpClient()
     if result.components:
-        evaluate(result, client, enrich=cfg.enrich and not args.no_enrich)
+        key = os.environ.get(nvd.KEY_ENV, "").strip() or None
+        nvd_on = args.nvd or (cfg.nvd if cfg.nvd is not None else key is not None)
+        evaluate(result, client, enrich=cfg.enrich and not args.no_enrich, nvd_on=nvd_on, nvd_key=key)
     if cfg.ai.lookalike_check and not args.no_ai and not result.errors:
         a1.run(result, client, cfg.ai)
     if ai_files and not result.errors:

@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### NVD severity add-on, off by default (for 0.1.0rc1)
+
+- `--nvd` (or `nvd = true`, or your own `NVD_API_KEY`): NIST NVD fills in the severity of findings that have
+  none, and only those. NVD's rate limits are kept (6.5 s per request, 0.7 s with a key), at most 50 look-ups
+  per run; a refusal or an outage stops the look-ups and never fails the scan. Values are marked "(NVD)" /
+  `severity_source: "nvd"`, and every report that shows one carries the NVD notice.
+
 ### User guide, data-source terms, fresh-install test (for 0.1.0rc1)
 
 - `docs/guide.md`: a guide by stage (no project yet, a new project, adding a library, an older project), every

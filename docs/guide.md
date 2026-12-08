@@ -182,7 +182,24 @@ vulniproof scan --format sarif -o vulniproof.sarif
 vulniproof scan --fail-on high           # exit 1 on High or Critical (and every malicious or KEV finding)
 vulniproof scan --no-enrich              # no CISA KEV, no EPSS
 vulniproof scan --no-ai                  # no A1 PyPI look-ups and no A3-A6 file checks
+vulniproof scan --nvd                    # NVD severity for findings that have none (slow, see below)
 ```
+
+### Severity from NVD (optional)
+
+Some advisories state no severity; the report shows them as Unknown rather than guess. With `--nvd`,
+vulniproof asks NIST NVD for the severity of **those findings only**, and marks each value "(NVD)" in the
+report (`severity_source: "nvd"` in JSON). It is off by default because NVD is slow to query:
+
+- without a key, one CVE every 6.5 seconds (NVD's public limit); 20 findings take about 2 minutes;
+- with your own free key from NVD (<https://nvd.nist.gov/developers/request-an-api-key>) in the environment
+  variable `NVD_API_KEY`, one every 0.7 seconds. Setting the key also turns the add-on on, unless your
+  settings say `nvd = false`;
+- at most 50 look-ups per run. If NVD refuses or is down, the look-ups stop, the findings stay Unknown and the
+  report says so; the scan itself never fails because of NVD;
+- the key is sent only in a request header and never appears in a report.
+
+This product uses the NVD API but is not endorsed or certified by the NVD.
 
 ### check
 
@@ -233,6 +250,7 @@ turn a check off. Every key is optional; the values below are the defaults.
 [tool.vulniproof]
 exclude = []                 # paths under the folder that are not scanned
 enrich = true                # false: no CISA KEV and no EPSS (as --no-enrich)
+# nvd = true                 # NVD severity for findings without one; unset: on only when NVD_API_KEY is set
 
 [tool.vulniproof.policy]
 fail_on = "deadline"         # deadline | none | malicious | kev | critical | high | medium | low | any
@@ -353,7 +371,7 @@ Both hooks use the network, and your `[tool.vulniproof]` policy decides whether 
 ## Network, privacy and offline use
 
 - **Sent**: package names and versions to OSV; the CVE ids of findings to FIRST EPSS; package names to the PyPI
-  JSON API (check A1). The CISA KEV catalogue is downloaded whole, so nothing about you is sent to CISA.
+  JSON API (check A1); with `--nvd`, the CVE ids of findings without a severity to NVD. The CISA KEV catalogue is downloaded whole, so nothing about you is sent to CISA.
 - **Never sent**: file contents, code, model files, `.env` values, paths, user names or e-mail addresses.
   A3-A6 run on your machine.
 - **Proxies**: `HTTPS_PROXY` is used. Requests carry `User-Agent: vulniproof/<version>`.

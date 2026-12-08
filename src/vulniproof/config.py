@@ -120,6 +120,11 @@ class Config(BaseModel):
 
     exclude: list[str] = Field(default_factory=list, description="paths under the root that are not scanned")
     enrich: bool = True
+    nvd: bool | None = Field(
+        None,
+        description="NVD severity for findings without one (PK-12): true on, false off, unset: on when NVD_API_KEY "
+        "is set",
+    )
     policy: Policy = Field(default_factory=Policy)
     exceptions: list[Exception_] = Field(default_factory=list)
     ai: Ai = Field(default_factory=Ai)
