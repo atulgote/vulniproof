@@ -305,6 +305,75 @@
       "title": "Finding",
       "type": "object"
     },
+    "Issue": {
+      "description": "A result of a check (A1-A7) that is not a published advisory: a look-alike name, a package not on PyPI,\nan old or yanked pin ... Shown as a warning; it breaks the policy only when [tool.vulniproof.ai] fail_on\nnames its code.",
+      "properties": {
+        "check": {
+          "description": "A1 ... A7",
+          "title": "Check",
+          "type": "string"
+        },
+        "code": {
+          "description": "lookalike | not-on-pypi | new-package | unknown-version | yanked-pin | old-pin",
+          "title": "Code",
+          "type": "string"
+        },
+        "level": {
+          "default": "warning",
+          "description": "warning | note",
+          "title": "Level",
+          "type": "string"
+        },
+        "locations": {
+          "description": "file or file:line, relative to the root",
+          "items": {
+            "type": "string"
+          },
+          "title": "Locations",
+          "type": "array"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "suggestion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suggestion"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "required": [
+        "check",
+        "code",
+        "package",
+        "message"
+      ],
+      "title": "Issue",
+      "type": "object"
+    },
     "PolicyResult": {
       "properties": {
         "breaks": {
@@ -501,6 +570,14 @@
     "generated_at": {
       "title": "Generated At",
       "type": "string"
+    },
+    "issues": {
+      "description": "results of the A1-A7 checks",
+      "items": {
+        "$ref": "#/$defs/Issue"
+      },
+      "title": "Issues",
+      "type": "array"
     },
     "policy": {
       "anyOf": [

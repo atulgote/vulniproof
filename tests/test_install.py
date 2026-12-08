@@ -103,7 +103,7 @@ def test_malicious_dependency_found_after_resolving(tmp_path: Path, capsys: pyte
     assert len(pip.calls) == 1  # the dry run only: nothing installed
     assert recorded(tmp_path) == [("malicious_not_installed", "aioohttp", "3.9.0", "MAL-2023-1580")]
     err = capsys.readouterr().err
-    assert "--allow-malicious aioohttp" in err and "check the spelling" in err
+    assert "--allow-malicious aioohttp" in err and "did you mean aiohttp?" in err  # design §3.2 replacement
 
 
 def test_allow_malicious_installs_and_records_the_override(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -178,6 +178,8 @@ class EmptyOsv:
             return 200, json.dumps({"results": [{} for _ in json.loads(body)["queries"]]}).encode()
         if url.endswith("/v1/query"):
             return 200, b"{}"
+        if url.startswith("https://pypi.org/pypi/"):
+            return 404, b"{}"  # vpdemo is not on PyPI: an A1 warning, never a reason not to install
         raise AssertionError(f"unexpected request {url}")
 
 
@@ -205,6 +207,7 @@ def test_real_pip_with_a_local_wheel(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert code == 0
     assert (target / "vpdemo" / "__init__.py").read_text() == "VALUE = 1\n"
     assert any(u.endswith("/v1/querybatch") for u in transport.calls)
+    assert any(u.startswith("https://pypi.org/pypi/vpdemo") for u in transport.calls)
     assert not (tmp_path / "vulniproof-decisions.json").exists()
 
 
@@ -218,3 +221,8 @@ def test_pip_aims_at_the_activated_venv(tmp_path: Path, monkeypatch: pytest.Monk
     assert install.pip_command(["--python", "other", "requests"])[3:] == []  # the user's own --python wins
     monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "missing"))
     assert install.pip_command(["requests"])[3:] == []
+
+
+def test_unresolvable_lookalike_gets_a_suggestion(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert guard(tmp_path, ["reqeusts==2.31.0"], FakePip([], dry_rc=1)) == 2
+    assert "did you mean requests?" in capsys.readouterr().err

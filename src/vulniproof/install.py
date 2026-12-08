@@ -23,7 +23,9 @@ from typing import Any
 from packaging.requirements import InvalidRequirement, Requirement
 
 from vulniproof import decisions as records
-from vulniproof.config import DECISIONS_FILE
+from vulniproof.ai import a1
+from vulniproof.ai.a1 import lookalike
+from vulniproof.config import DECISIONS_FILE, Ai
 from vulniproof.http import HttpClient, HttpError
 from vulniproof.model import Component, Decision, Finding
 from vulniproof.names import normalize
@@ -99,6 +101,10 @@ def resolved(report: dict[str, Any]) -> tuple[list[Component], list[str]]:
 
 
 def _replacement(f: Finding) -> str:
+    """Design §3.2: the look-alike's real name, else a version not reported malicious, else no guess."""
+    near = lookalike(f.package)
+    if near:
+        return f"did you mean {near[0]}? ({f.package} is {near[1]} '{near[0]}')"
     if f.next_fix:
         return f"version {f.next_fix} is not reported malicious"
     return "no clean version is known: do not install it, and check the spelling of the name you meant"
@@ -116,7 +122,9 @@ def run(
     root: str = ".",
     runner: Runner = _run,
     today: dt.date | None = None,
+    ai: Ai | None = None,
 ) -> int:
+    ai = ai or Ai()
     allowed = {normalize(n) for n in allow_malicious}
     bad = sorted(_OWN_OPTS.intersection(a.split("=", 1)[0] for a in pip_args))
     if bad:
@@ -156,7 +164,10 @@ def run(
                 if name in allowed:
                     continue
                 refused.append(f)
-                _say(f"vulniproof: {name} is reported malicious ({f.id}): every version. Not installed.")
+                _say(
+                    f"vulniproof: {name} is reported malicious ({f.id}): every version. "
+                    f"Not installed: {_replacement(f)}."
+                )
                 note("malicious_not_installed", f, "refused before pip ran")
     except (HttpError, ValueError, KeyError) as exc:
         _say(f"vulniproof: error: OSV lookup failed, nothing was installed: {exc}")
@@ -175,6 +186,10 @@ def run(
                 "vulniproof: error: pip could not resolve this install with wheels only (see pip's output above; "
                 "no package code is run to check it). Nothing was installed."
             )
+            for req in requested(pip_args):
+                near = lookalike(req.name, ai.allow_names)
+                if near:
+                    _say(f"vulniproof: did you mean {near[0]}? ('{req.name}' is {near[1]} '{near[0]}')")
             return EXIT_ERROR
         with open(report_path, encoding="utf-8") as fh:
             comps, pins = resolved(json.load(fh))
@@ -186,6 +201,8 @@ def run(
         result.targets[0].components = len(comps)
         if comps:
             evaluate(result, http)
+        if comps and ai.lookalike_check and not result.errors:
+            a1.run(result, http, ai, today)
         if result.errors:
             for err in result.errors:
                 _say(f"vulniproof: error: {err}")

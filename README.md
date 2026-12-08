@@ -3,8 +3,8 @@
 Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects, with evidence.
 
 > **Status: test releases.** `0.1.0a2` scans, checks, applies a policy, writes an SBOM and guards installs; the
-> first full release, `0.1.0`, is planned for **16 December 2026**. Features below marked *(0.1.0)* are still
-> being built.
+> AI check A1 is in `main` for `0.1.0a3`. The first full release, `0.1.0`, is planned for **16 December 2026**.
+> Features below marked *(0.1.0)* are still being built.
 
 ## What 0.1.0 will do
 
@@ -18,8 +18,8 @@ Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects,
 - **Install guard:** `vulniproof install <package>` shows the known vulnerabilities first, **always installs**
   (you decide), and records what was installed with known findings. The one exception: a package reported
   **malicious** is not installed unless you name it with `--allow-malicious <name>`.
-- **AI/ML checks** *(0.1.0)*: invented or look-alike package names in AI-written requirement files, `pip install` lines
-  in notebooks, pickle model files that run code when loaded (inspected without loading them), Hugging Face
+- **AI/ML checks:** invented or look-alike package names in AI-written requirement files (A1, now); *(0.1.0)*:
+  `pip install` lines in notebooks, pickle model files that run code when loaded (inspected without loading them), Hugging Face
   models loaded without a pinned revision, and `.env` / config hygiene (key names only; values are never read
   into a report).
 
@@ -85,6 +85,31 @@ owner = "security lead"
 reason = "the redirect code path is not used"
 control = "outbound calls go through a proxy that strips Authorization"
 expires = 2027-03-31                 # required: after this date the finding breaks the policy again
+```
+
+### Checks (A1: requirement files written by hand or by an AI assistant)
+
+For every package declared in requirement files, `pyproject.toml`, lock files, `check` and `install` (not
+installed virtual environments), vulniproof asks the PyPI JSON API and reports **warnings**:
+
+| Code | Meaning |
+| --- | --- |
+| `not-on-pypi` | No such project on PyPI: an invented name, a typo, or a package from a private index |
+| `lookalike` | Close to a popular package name ("did you mean requests?"), from vulniproof's own curated list |
+| `new-package` | First uploaded less than 90 days ago |
+| `unknown-version` | The pinned version does not exist |
+| `yanked-pin` | The pinned version was withdrawn |
+| `old-pin` | The pinned version came out more than 2 years before the newest release (a note) |
+
+Warnings do not change the exit code unless you ask for it:
+
+```toml
+[tool.vulniproof.ai]
+fail_on = ["lookalike", "not-on-pypi"]   # codes that break the policy (default: none)
+allow_names = ["our-internal-lib"]       # never reported (packages from a private index)
+new_package_days = 90
+old_pin_years = 2
+lookalike_check = true                   # false (or --no-ai) turns A1 off
 ```
 
 ### Install guard

@@ -118,6 +118,11 @@ def apply(
     for n, exc in enumerate(cfg.exceptions):
         if n not in used:
             pol.notes.append(f"exception for {exc.id} matches no finding (fixed already? remove it)")
+    if fail_on != "none":
+        for issue in result.issues:
+            if issue.code in cfg.ai.fail_on:
+                where = ", ".join(issue.locations)
+                pol.reasons.append(f"{issue.check} {issue.code}: {issue.package} ({where}): {issue.message}")
     pol.breaks = bool(pol.reasons)
     result.policy = pol
     return pol
