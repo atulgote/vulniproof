@@ -99,8 +99,12 @@ def _write(text: str, path: str | None) -> None:
     if path:
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
-    else:
-        sys.stdout.write(text)
+    elif sys.stdout.isatty() or not hasattr(sys.stdout, "buffer"):
+        sys.stdout.write(text)  # a console: its own encoding, characters it cannot show are replaced
+    else:  # a pipe or a file (`> report.json`): always UTF-8, whatever the system code page is
+        sys.stdout.flush()
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
 
 
 def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> int:

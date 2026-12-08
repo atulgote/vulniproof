@@ -6,6 +6,8 @@ ruff==0.17.6
 mypy==2.4.1
 build==1.6.1
 twine==7.0.0
+hypothesis==6.170.27   # property-based tests of the parsers (hostile input)
+jsonschema==4.26.0     # validates CycloneDX output against the official 1.6 schema
 # runtime dependencies (AD-5), locked here too because CI installs the package with --no-deps
 packaging==26.4
 pydantic==2.14.4

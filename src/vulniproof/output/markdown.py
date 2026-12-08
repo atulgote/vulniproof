@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import re
+
 from vulniproof.model import Finding, ScanResult, Severity
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 def _cell(text: str) -> str:
-    return text.replace("|", r"\|").replace("<", "&lt;").replace(">", "&gt;").replace("\n", " ")
+    """Text from advisories and file names, safe in a table cell: no line break of any kind (a bare CR ends a
+    line in CommonMark), no HTML, and a backslash cannot un-escape the pipe that follows it."""
+    text = _CONTROL.sub(" ", text).replace("\\", "&#92;")
+    return text.replace("|", r"\|").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _deadline(f: Finding) -> str:

@@ -1,0 +1,128 @@
+"""Planted bugs (plan R18): can the test suite detect a malfunction? Each mutant changes one line of the code
+that decides something (policy, merge, the pickle reader, the code and env checks, report escaping); the
+suite must fail on it. Runs on any OS (mutmut needs fork, so not on Windows); not part of the normal suite.
+
+    python tests/mutants.py            # all mutants, prints the score; exit 1 below the 80 % target
+    python tests/mutants.py 3 7        # only mutants 3 and 7
+
+Each mutant runs in a temporary copy of src/ and tests/, never in the working tree."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = 0.80
+
+# (file under src/vulniproof, exact text, replacement, what the bug would do)
+MUTANTS: list[tuple[str, str, str, str]] = [
+    ("policy.py", 'f.policy = "overdue" if today > deadline else "due"',
+     'f.policy = "overdue" if today >= deadline else "due"', "overdue one day early"),
+    ("policy.py", 'if f.malicious or f.policy == "exception-expired":', 'if f.policy == "exception-expired":',
+     "malicious package no longer fails"),
+    ("policy.py", "return f.severity.rank >= Severity(fail_on.upper()).rank",
+     "return f.severity.rank > Severity(fail_on.upper()).rank", "fail_on high ignores high"),
+    ("policy.py", "due.append(max(start, added or start) + dt.timedelta(days=days.kev))",
+     "due.append(min(start, added or start) + dt.timedelta(days=days.kev))", "KEV clock from the wrong date"),
+    ("policy.py", "deadline = min(due)", "deadline = max(due)", "latest deadline wins"),
+    ("policy.py", 'f.policy = "excepted" if exc.expires >= today else "exception-expired"',
+     'f.policy = "excepted" if exc.expires > today else "exception-expired"', "exception ends a day early"),
+    ("policy.py", "    if exc.package is not None and normalize(exc.package) != f.package:\n        return False\n",
+     "", "exception for one package covers all"),
+    ("policy.py", 'pol.notes.append(f"exception for {exc.id} ignored: {f.package} {f.version} is malicious")\n'
+     "                continue", 'pol.notes.append("")', "malicious package can be excepted"),
+    ("policy.py", "if issue.code in failing:", "if issue.code not in failing:", "AI fail_on inverted"),
+    ("merge.py", 'for prefix in ("CVE-", "GHSA-"):', 'for prefix in ("GHSA-", "CVE-"):', "GHSA id before CVE"),
+    ("merge.py", "if sev.rank > f.severity.rank:", "if sev.rank < f.severity.rank:", "lowest severity kept"),
+    ("merge.py", 'if vid.startswith("MAL-"):\n                f.malicious = True', "pass", "malicious flag lost"),
+    ("merge.py", "if published and (f.published is None or published < f.published):",
+     "if published and (f.published is None or published > f.published):", "latest publication date kept"),
+    ("ai/pickles.py", "for i in range(len(parts), 0, -1):", "for i in range(len(parts), 1, -1):",
+     "top-level dangerous modules (os, nt, subprocess) missed"),
+    ("ai/pickles.py", "if not _is_stub(self.stack[-1]) or not isinstance(args, tuple):\n"
+     '            raise pickle.UnpicklingError("REDUCE on something that is not an imported global")',
+     "pass", "REDUCE may call anything"),
+    ("ai/pickles.py", "self.source.skip(count * size)", "self.source.skip(count)", "joblib arrays misread"),
+    ("ai/pickles.py", "if self.ops[0] > MAX_OPS:", "if self.ops[0] > MAX_OPS * 1000:", "opcode cap gone"),
+    ("ai/pickles.py", 'if name == "NumpyArrayWrapper" and module.endswith("numpy_pickle"):',
+     'if name == "NumpyArrayWrapper" and module.endswith("numpy_pickles"):', "joblib arrays not recognised"),
+    ("ai/code.py", "if isinstance(rev, str) and _HEX40.fullmatch(rev):",
+     "if isinstance(rev, str) and _HEX40.match(rev):", "a revision starting with 40 hex characters counts as pinned"),
+    ("ai/code.py", 'if _const(_kw(node, "trust_remote_code")) is True:',
+     'if _const(_kw(node, "trust_remote_code")) is False:', "trust_remote_code=True missed"),
+    ("ai/code.py", "elif _const(weights) is False:", "elif _const(weights) is True:", "weights_only=False missed"),
+    ("ai/code.py", 'if name in PICKLE_LOADS or (name == "numpy.load" and _const(_kw(node, "allow_pickle")) is True):',
+     "if name in PICKLE_LOADS:", "numpy.load(allow_pickle=True) missed"),
+    ("ai/local.py", "    return not PLACEHOLDER.match(value.strip())", "    return False",
+     "real values in .env.example missed"),
+    ("ai/local.py", "if rel in tracked:", "if rel not in tracked:", "committed .env missed"),
+    ("ai/local.py", 'if cfg.model_pinning == "off":', 'if cfg.model_pinning == "warn":', "model_pinning ignored"),
+    ("output/markdown.py", '.replace("|", r"\\|")', "", "pipes break the report table"),
+    ("output/markdown.py", '_CONTROL.sub(" ", text)', "text", "line breaks break the report table"),
+    ("ai/a1.py", "limit = 2 if len(b) >= 10 else 1 if len(b) >= 5 else 0",
+     "limit = 2 if len(b) >= 10 else 0", "one-letter look-alikes missed"),
+    ("ai/a1.py", "if rest_a and rest_b and head_a == head_b:", "if False:", "pytest-env reported as pytest-cov"),
+    ("decisions.py", '[git, "config", "user.name"]', '[git, "config", "user.email"]', "e-mail recorded as 'by'"),
+]  # fmt: skip
+
+
+def snapshot(dest: Path) -> Path:
+    """One copy of src/ and tests/ taken at the start: edits made while the mutants run cannot leak in."""
+    shutil.copytree(ROOT / "src", dest / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "tests", dest / "tests", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(ROOT / "pyproject.toml", dest)
+    return dest
+
+
+def run(base: Path, mutant: tuple[str, str, str] | None) -> tuple[int, float]:
+    """pytest's exit code on a copy of `base` with the mutant applied (None: unchanged)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "w"
+        shutil.copytree(base, work)
+        if mutant:
+            file, old, new = mutant
+            target = work / "src" / "vulniproof" / file
+            text = target.read_text(encoding="utf-8")
+            if text.count(old) != 1:
+                raise SystemExit(f"mutant text not found exactly once in {file}: {old[:60]!r}")
+            target.write_text(text.replace(old, new), encoding="utf-8")
+        env = {**os.environ, "PYTHONPATH": str(work / "src"), "VULNIPROOF_FUZZ": "40"}
+        start = time.monotonic()
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", "tests"],
+            cwd=work, env=env, capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        return proc.returncode, time.monotonic() - start
+
+
+def main(argv: list[str]) -> int:
+    chosen = [int(a) for a in argv] or list(range(1, len(MUTANTS) + 1))
+    with tempfile.TemporaryDirectory() as tmp:
+        base = snapshot(Path(tmp) / "base")
+        code, secs = run(base, None)
+        if code != 0:
+            print(f"the unchanged suite fails (pytest exit {code}): fix it first")
+            return 2
+        print(f" 0 baseline passes {secs:5.0f}s", flush=True)
+        caught = errors = 0
+        for i in chosen:
+            file, old, new, what = MUTANTS[i - 1]
+            code, secs = run(base, (file, old, new))
+            # exit 1 = a test failed (caught); 2+ = interrupted / collection error: not a catch
+            label = "caught " if code == 1 else "MISSED " if code == 0 else f"ERROR {code}"
+            caught += code == 1
+            errors += code not in (0, 1)
+            print(f"{i:2} {label} {secs:5.0f}s  {file}: {what}", flush=True)
+    score = caught / len(chosen)
+    print(f"caught {caught} of {len(chosen)} planted bugs ({score:.0%}; target {TARGET:.0%}); errors {errors}")
+    return 0 if score >= TARGET and not errors else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
