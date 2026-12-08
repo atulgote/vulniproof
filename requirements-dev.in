@@ -1,0 +1,8 @@
+# Dev and CI tools. Lock: requirements-dev.txt (hashes, all platforms), made with
+#   uv pip compile requirements-dev.in --universal --generate-hashes --python-version 3.11 --exclude-newer <today minus 7 days> -o requirements-dev.txt
+# A new version waits 7 days before it is taken, unless it fixes a vulnerability (SOP §14.1 rule 7).
+pytest==9.2.0
+ruff==0.17.6
+mypy==2.4.1
+build==1.6.1
+twine==7.0.0
