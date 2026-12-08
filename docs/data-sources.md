@@ -30,11 +30,26 @@ CC BY 4.0 asks anyone who shares the material to credit the source and link to i
 text (a summary, fixed versions) in its reports. Every finding keeps its record id and a link to the record, and
 the report lists the sources it used. **If you publish a report, keep those ids, links and the source line.**
 
+## NVD (optional, off by default)
+
+With `--nvd`, `nvd = true` or the user's own `NVD_API_KEY`, vulniproof asks the
+[NVD CVE API 2.0](https://nvd.nist.gov/developers) for the severity of findings that have none, and nothing else.
+
+- **Sent:** the CVE ids of those findings; the user's key, if any, in the `apiKey` header.
+- **Rate limits kept:** one request every 6.5 s without a key, 0.7 s with one; at most 50 per run; a refusal
+  or an outage stops the look-ups and leaves the findings Unknown.
+- **Nothing from NVD is stored or shipped.** The answers are used for that run only.
+- **Notice** (README, guide, and every report that shows an NVD value: Markdown `Data:` line, SARIF
+  `nvdNotice`, CycloneDX `vulniproof:nvd-notice`): "This product uses the NVD API but is not endorsed or
+  certified by the NVD." Values from NVD are marked "(NVD)" / `severity_source: "nvd"`.
+- **Terms page:** <https://nvd.nist.gov/developers/terms-of-use> did not render for an automated reader on
+  2026-12-08. The notice wording is the one NVD asks API users to show (design decision PK-12); **check it
+  again by hand before the release (R8).**
+
+CycloneDX output also links to `nvd.nist.gov` pages for CVE ids; that is only a link.
+
 ## Not used in 0.1.0
 
-- **NVD.** vulniproof does not call the NVD API. CycloneDX output links to `nvd.nist.gov` pages for CVE ids,
-  which is only a link. The NVD terms page could not be read on 2026-12-08 (it did not render). Check it again
-  before any NVD API use is added.
 - **endoflife.date.** Planned for a later version (end-of-life Python and framework versions). Not used yet.
 
 ## What leaves your machine

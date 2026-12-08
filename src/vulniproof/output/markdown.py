@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 
 from vulniproof.model import Finding, ScanResult, Severity
-from vulniproof.sources import epss, kev, osv, pypi
+from vulniproof.sources import epss, kev, nvd, osv, pypi
 
-CREDIT = {m.NAME: m.ATTRIBUTION for m in (osv, kev, epss, pypi)}
+CREDIT = {m.NAME: m.ATTRIBUTION for m in (osv, kev, epss, nvd, pypi)}
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -77,7 +77,7 @@ def render(result: ScanResult) -> str:
             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         for f in sorted(result.findings, key=lambda f: (not f.malicious, not f.kev, -f.severity.rank, f.package)):
-            sev = "MALICIOUS" if f.malicious else f.severity.value
+            sev = "MALICIOUS" if f.malicious else f.severity.value + (" (NVD)" if f.severity_source == "nvd" else "")
             fix = "remove it" if f.malicious else (f.next_fix or "none known")
             ver = f.version if f.pinned else f"{f.version} (lowest allowed)"
             epss = "" if f.epss is None else f"{f.epss:.3f}"
@@ -119,5 +119,5 @@ def render(result: ScanResult) -> str:
         ]
     used = [CREDIT[s.name] for s in result.sources if s.status == "ok" and s.name in CREDIT]
     if used:  # the sources' terms ask for credit (docs/data-sources.md)
-        lines += ["Data: " + "; ".join(used) + ".", ""]
+        lines += ["Data: " + "; ".join(u.rstrip(".") for u in used) + ".", ""]
     return "\n".join(lines)

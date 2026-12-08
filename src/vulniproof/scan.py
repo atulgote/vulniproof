@@ -10,8 +10,8 @@ from vulniproof import __version__
 from vulniproof.ai import files
 from vulniproof.http import HttpClient, HttpError
 from vulniproof.merge import merge
-from vulniproof.model import Component, ScanResult, SourceInfo, TargetInfo
-from vulniproof.sources import epss, kev, osv
+from vulniproof.model import Component, ScanResult, Severity, SourceInfo, TargetInfo
+from vulniproof.sources import epss, kev, nvd, osv
 from vulniproof.targets import Inventory, TargetError, discover, lockfile, notebook, pyproject, requirements, venv
 from vulniproof.targets.spec import from_requirement
 
@@ -71,8 +71,11 @@ def collect_specs(specs: list[str]) -> ScanResult:
     return result
 
 
-def evaluate(result: ScanResult, http: HttpClient, *, enrich: bool = True) -> ScanResult:
-    """Looks the components up and fills findings. A failed OSV lookup is an error, never 'no findings'."""
+def evaluate(
+    result: ScanResult, http: HttpClient, *, enrich: bool = True, nvd_on: bool = False, nvd_key: str | None = None
+) -> ScanResult:
+    """Looks the components up and fills findings. A failed OSV lookup is an error, never 'no findings'.
+    `nvd_on`: ask NVD for the severity of findings still UNKNOWN (PK-12); a failure there is only reported."""
     comps = result.components
     try:
         hits, details = osv.lookup(comps, http)
@@ -82,6 +85,8 @@ def evaluate(result: ScanResult, http: HttpClient, *, enrich: bool = True) -> Sc
         return result
     result.sources.append(SourceInfo(name=osv.NAME, status="ok", fetched_at=_now(), detail=osv.ATTRIBUTION))
     result.findings = merge(comps, hits, details)
+    if nvd_on:
+        _nvd(result, http, nvd_key)
     if not enrich or not result.findings:
         result.sources += [SourceInfo(name=n, status="skipped") for n in (kev.NAME, epss.NAME)]
         return result
@@ -113,3 +118,20 @@ def evaluate(result: ScanResult, http: HttpClient, *, enrich: bool = True) -> Sc
                     )
                     break
     return result
+
+
+def _nvd(result: ScanResult, http: HttpClient, key: str | None) -> None:
+    gaps = [f for f in result.findings if f.severity is Severity.UNKNOWN and not f.malicious]
+    first_cve = {f.key: next((c for c in (f.id, *f.aliases) if c.startswith("CVE-")), None) for f in gaps}
+    cves = sorted({c for c in first_cve.values() if c})
+    if not cves:
+        result.sources.append(SourceInfo(name=nvd.NAME, status="skipped", detail="no finding without a severity"))
+        return
+    found, problem = nvd.fetch(cves, http, key)
+    for f in gaps:
+        cve = first_cve[f.key]
+        if cve and found.get(cve, Severity.UNKNOWN) is not Severity.UNKNOWN:
+            f.severity, f.severity_source = found[cve], nvd.NAME
+    status = "failed" if problem and not found else "ok"
+    detail = nvd.ATTRIBUTION + (f" Not complete: {problem}" if problem else "")
+    result.sources.append(SourceInfo(name=nvd.NAME, status=status, fetched_at=_now(), detail=detail))

@@ -26,12 +26,15 @@ class HttpError(Exception):
         self.status = status
 
 
-Transport = Callable[[str, str, bytes | None, float], tuple[int, bytes]]
-"""(method, url, body, timeout) -> (status, body). Swapped for recorded responses in tests."""
+Transport = Callable[..., tuple[int, bytes]]
+"""(method, url, body, timeout[, headers=...]) -> (status, body). Swapped for recorded responses in tests.
+`headers` is passed only when a request has its own (the NVD key), so a transport without it still works."""
 
 
-def urllib_transport(method: str, url: str, body: bytes | None, timeout: float) -> tuple[int, bytes]:
-    headers = {"User-Agent": f"vulniproof/{__version__}", "Accept": "application/json"}
+def urllib_transport(
+    method: str, url: str, body: bytes | None, timeout: float, headers: dict[str, str] | None = None
+) -> tuple[int, bytes]:
+    headers = {"User-Agent": f"vulniproof/{__version__}", "Accept": "application/json", **(headers or {})}
     if body is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=body, method=method, headers=headers)  # noqa: S310 (https checked)
@@ -61,8 +64,13 @@ class HttpClient:
         self._limits: dict[str, threading.BoundedSemaphore] = {}
         self._lock = threading.Lock()
 
-    def get_json(self, url: str) -> Any:
-        return self._json("GET", url, None)
+    def get_json(self, url: str, headers: dict[str, str] | None = None) -> Any:
+        """`headers`: extra request headers (an API key). They are never part of an error message."""
+        return self._json("GET", url, None, headers)
+
+    def pause(self, seconds: float) -> None:
+        """Waits between calls to a rate-limited source (the test clock in tests)."""
+        self._sleep(seconds)
 
     def post_json(self, url: str, payload: Any) -> Any:
         return self._json("POST", url, json.dumps(payload, sort_keys=True).encode())
@@ -73,7 +81,7 @@ class HttpClient:
                 self._limits[host] = threading.BoundedSemaphore(HOST_LIMITS.get(host, 4))
             return self._limits[host]
 
-    def _json(self, method: str, url: str, body: bytes | None) -> Any:
+    def _json(self, method: str, url: str, body: bytes | None, headers: dict[str, str] | None = None) -> Any:
         parts = urllib.parse.urlsplit(url)
         if parts.scheme != "https":
             raise HttpError(f"refused non-https URL: {url}")
@@ -83,7 +91,8 @@ class HttpClient:
                 self._sleep(self._backoff * 2 ** (attempt - 1))
             try:
                 with self._slot(parts.hostname or ""):
-                    status, data = self._transport(method, url, body, self._timeout)
+                    extra = {"headers": headers} if headers else {}
+                    status, data = self._transport(method, url, body, self._timeout, **extra)
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last = f"{type(exc).__name__}: {exc}"
                 continue

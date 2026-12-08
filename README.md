@@ -13,6 +13,7 @@ Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects,
   [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and
   [FIRST EPSS](https://www.first.org/epss/) for priority.
 - **Severity** Critical / High / Medium / Low / Unknown, taken from the advisory sources (never invented).
+  Optionally (`--nvd`, off by default) NIST NVD fills in a severity the advisories do not state, marked "(NVD)".
 - **Reports:** JSON (versioned schema), SARIF (GitHub code scanning), Markdown, CycloneDX 1.6 SBOM.
 - **Policy gate:** a deadline per finding, exceptions that expire, or fail on a severity; clear exit codes for CI.
 - **Install guard:** `vulniproof install <package>` shows the known vulnerabilities first, **always installs**
@@ -170,6 +171,11 @@ package code runs before the check. It shows the findings, then installs **exact
 vulnerable package is always installed and recorded in `vulniproof-decisions.json` (date, `git config
 user.name`, never an e-mail address); its deadline counts from that day. A package reported malicious is not
 installed (exit 3) unless you name it: `--allow-malicious <name>`, one name per flag; the override is recorded.
+
+## NVD notice
+
+This product uses the NVD API but is not endorsed or certified by the NVD. (Only with `--nvd`, `nvd = true`
+or your own `NVD_API_KEY`; see the [user guide](docs/guide.md#severity-from-nvd-optional).)
 
 ## Support
 
