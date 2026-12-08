@@ -18,7 +18,12 @@ HOST_LIMITS = {"api.osv.dev": 8, "pypi.org": 4, "services.nvd.nist.gov": 1}
 
 
 class HttpError(Exception):
-    """A request failed after its retries; the caller reports the source as failed."""
+    """A request failed after its retries; the caller reports the source as failed. `status` is the last HTTP
+    status (None: no answer), so a caller can tell 'not found' (404) from 'down'."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 Transport = Callable[[str, str, bytes | None, float], tuple[int, bytes]]
@@ -72,7 +77,7 @@ class HttpClient:
         parts = urllib.parse.urlsplit(url)
         if parts.scheme != "https":
             raise HttpError(f"refused non-https URL: {url}")
-        last = ""
+        last, code = "", None
         for attempt in range(self._retries + 1):
             if attempt:
                 self._sleep(self._backoff * 2 ** (attempt - 1))
@@ -89,7 +94,7 @@ class HttpClient:
                     return json.loads(data)
                 except ValueError as exc:
                     raise HttpError(f"not JSON from {url}: {exc}") from exc
-            last = f"HTTP {status}"
+            last, code = f"HTTP {status}", status
             if status not in (429, 500, 502, 503, 504):
                 break
-        raise HttpError(f"{method} {url} failed: {last}")
+        raise HttpError(f"{method} {url} failed: {last}", code)

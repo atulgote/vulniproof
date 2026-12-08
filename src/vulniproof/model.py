@@ -124,6 +124,21 @@ class TargetInfo(BaseModel):
     error: str | None = None
 
 
+class Issue(BaseModel):
+    """A result of a check (A1-A7) that is not a published advisory: a look-alike name, a package not on PyPI,
+    an old or yanked pin ... Shown as a warning; it breaks the policy only when [tool.vulniproof.ai] fail_on
+    names its code."""
+
+    check: str = Field(description="A1 ... A7")
+    code: str = Field(description="lookalike | not-on-pypi | new-package | unknown-version | yanked-pin | old-pin")
+    level: str = Field("warning", description="warning | note")
+    package: str
+    version: str | None = None
+    locations: list[str] = Field(default_factory=list, description="file or file:line, relative to the root")
+    message: str
+    suggestion: str | None = None
+
+
 class PolicyResult(BaseModel):
     fail_on: str
     today: str
@@ -171,6 +186,7 @@ class ScanResult(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
     policy: PolicyResult | None = None
+    issues: list[Issue] = Field(default_factory=list, description="results of the A1-A7 checks")
 
     def counts(self) -> dict[str, int]:
         out = {s.value: 0 for s in Severity}

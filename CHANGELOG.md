@@ -5,6 +5,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### A1: AI-written requirement files (for 0.1.0a3)
+
+- New `issues` section in every result (schema `findings/v1`: field added): warnings from checks that are not
+  published advisories. Shown in Markdown ("Checks"), SARIF (rules `vulniproof/A1/<code>`, with file and line)
+  and JSON.
+- A1 on declared packages (requirement files, `pyproject.toml`, lock files, `check`, `install`; not venvs):
+  `not-on-pypi`, `lookalike` (own curated list of ~400 popular and known-distinct names, edit distance or the
+  same letters apart from separators and a python/py prefix), `new-package` (< 90 days), `unknown-version`,
+  `yanked-pin`, `old-pin` (> 2 years before the newest release). Source: PyPI JSON API, names only.
+- Warnings only by default; `[tool.vulniproof.ai] fail_on = [...]` opts in; `allow_names`, thresholds,
+  `lookalike_check = false` and `--no-ai`.
+- Install guard: runs A1 on the resolved set; "did you mean X?" when pip cannot find a name; the replacement
+  for a malicious look-alike is now its real name (design §3.2).
+- `HttpError.status`: a 404 from PyPI means "not on PyPI", never "PyPI is down".
+
 ## 0.1.0a2
 
 Milestone M2: policy, SBOM, install guard.

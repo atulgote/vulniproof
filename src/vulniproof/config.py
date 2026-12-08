@@ -79,6 +79,21 @@ class Policy(BaseModel):
     deadlines: Deadlines = Field(default_factory=Deadlines)
 
 
+IssueCode = Literal["not-on-pypi", "lookalike", "new-package", "unknown-version", "yanked-pin", "old-pin"]
+
+
+class Ai(BaseModel):
+    """[tool.vulniproof.ai]. Defaults decided by the owner 2026-12-08: A1 warns, never fails unless asked."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    lookalike_check: bool = Field(True, description="A1 on requirement files, check and install")
+    new_package_days: int = Field(90, ge=0, le=3650, description="first upload younger than this: new-package")
+    old_pin_years: float = Field(2, gt=0, le=50, description="pinned version older than the newest by this")
+    allow_names: list[str] = Field(default_factory=list, description="names never reported (internal packages)")
+    fail_on: list[IssueCode] = Field(default_factory=list, description="issue codes that break the policy")
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -86,6 +101,7 @@ class Config(BaseModel):
     enrich: bool = True
     policy: Policy = Field(default_factory=Policy)
     exceptions: list[Exception_] = Field(default_factory=list)
+    ai: Ai = Field(default_factory=Ai)
 
 
 def load(root: str) -> tuple[Config, str | None]:

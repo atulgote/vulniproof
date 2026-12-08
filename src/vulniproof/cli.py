@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from vulniproof import __version__, install
 from vulniproof import decisions as records
 from vulniproof import policy as policy_engine
+from vulniproof.ai import a1
 from vulniproof.config import DECISIONS_FILE, ConfigError
 from vulniproof.config import load as load_config
 from vulniproof.http import HttpClient
@@ -46,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
             "findings at least that bad; every malicious or KEV finding fails too. 'none' never fails",
         )
         p.add_argument("--no-enrich", action="store_true", help="skip CISA KEV and FIRST EPSS")
+        p.add_argument("--no-ai", action="store_true", help="skip the A1 check of declared packages (PyPI look-ups)")
 
     scan = sub.add_parser("scan", help="scan a project folder, a requirement / lock file or a virtual environment")
     scan.add_argument("paths", nargs="*", default=["."], metavar="PATH")
@@ -109,7 +111,12 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
             parser.error("install: give what to install, as for pip install")
         if any(not n or "*" in n or "," in n for n in own.allow_malicious):
             parser.error("--allow-malicious takes one package name (no wildcard, no list)")
-        return install.run(pip_args, http=http or HttpClient(), allow_malicious=own.allow_malicious)
+        try:
+            cfg, _ = load_config(".")
+        except ConfigError as exc:
+            print(f"vulniproof: error: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+        return install.run(pip_args, http=http or HttpClient(), allow_malicious=own.allow_malicious, ai=cfg.ai)
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -144,8 +151,11 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         elif specs:
             result = collect_specs(specs)
         result.root = " ".join(args.items)
+    client = http or HttpClient()
     if result.components:
-        evaluate(result, http or HttpClient(), enrich=cfg.enrich and not args.no_enrich)
+        evaluate(result, client, enrich=cfg.enrich and not args.no_enrich)
+    if cfg.ai.lookalike_check and not args.no_ai and not result.errors:
+        a1.run(result, client, cfg.ai)
     pol = policy_engine.apply(
         result,
         cfg,

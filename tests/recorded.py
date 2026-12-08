@@ -1,6 +1,7 @@
 """Recorded HTTP responses for offline tests (CONTRIBUTING: no test needs the network).
 
-Re-record:  python tests/recorded.py   (needs the network; review the diff before committing)
+Re-record:  python tests/recorded.py         (needs the network; review the diff before committing)
+Add only:   python tests/recorded.py --add   (records what is missing, keeps everything already recorded)
 The KEV feed is trimmed to the CVEs the tests use plus its header; everything else is stored as received.
 Data: OSV (each record keeps its upstream licence), CISA KEV (public domain), FIRST EPSS (see NOTICE).
 """
@@ -17,7 +18,15 @@ from typing import Any
 DATA = Path(__file__).parent / "data" / "http"
 
 # The must-find / must-not-find inputs (SOP §14.3). The set grows; it never shrinks without the owner's yes.
-MUST_FIND = ["requests==2.19.0", "jinja2==2.10", "aioohttp==3.9.0", "langflow==1.2.0", "flask>=2.0"]
+MUST_FIND = [
+    "requests==2.19.0",  # known vulnerabilities; A1 old-pin
+    "jinja2==2.10",
+    "aioohttp==3.9.0",  # OSV MAL-: malicious look-alike of aiohttp
+    "langflow==1.2.0",  # CISA KEV
+    "flask>=2.0",  # range: lowest allowed version
+    "reqeusts==2.31.0",  # A1 look-alike of requests
+    "langchain-hallucinated-toolkit==0.3.1",  # A1 invented name (not on PyPI)
+]
 MUST_NOT_FIND = ["packaging==26.4", "pydantic==2.14.4"]
 
 
@@ -61,7 +70,10 @@ class RecordedTransport:
             cves = urllib.parse.unquote(url.split("cve=", 1)[1]).split(",")
             rows = [r for c in cves if (r := _load(f"epss-{c}", missing=None)) is not None]
             return 200, json.dumps({"data": rows}).encode()
-        return 200, json.dumps(_load(key(method, url, body))).encode()
+        data = _load(key(method, url, body))
+        if isinstance(data, dict) and "__status__" in data:  # a recorded non-200 answer (PyPI 404)
+            return int(data["__status__"]), b"{}"
+        return 200, json.dumps(data).encode()
 
 
 class RecordingTransport:
@@ -86,9 +98,28 @@ class RecordingTransport:
                 doc["vulnerabilities"] = [v for v in doc["vulnerabilities"] if v["cveID"] in keep]
                 doc["count"] = len(doc["vulnerabilities"])
                 _save(key(method, url, body), doc)
+            elif url.startswith("https://pypi.org/pypi/"):
+                from vulniproof.sources.pypi import trim
+
+                _save(key(method, url, body), trim(doc))
             else:
                 _save(key(method, url, body), doc)
+        elif status == 404 and url.startswith("https://pypi.org/pypi/"):
+            _save(key(method, url, body), {"__status__": 404})
         return status, data
+
+
+class AddingTransport:
+    """--add: answers from the recordings, records only what is missing."""
+
+    def __init__(self) -> None:
+        self.recorded, self.recording = RecordedTransport(), RecordingTransport()
+
+    def __call__(self, method: str, url: str, body: bytes | None, timeout: float) -> tuple[int, bytes]:
+        try:
+            return self.recorded(method, url, body, timeout)
+        except AssertionError:
+            return self.recording(method, url, body, timeout)
 
 
 if __name__ == "__main__":
@@ -98,9 +129,12 @@ if __name__ == "__main__":
     from vulniproof.http import HttpClient
 
     DATA.mkdir(parents=True, exist_ok=True)
-    for old in DATA.glob("*.json"):
-        old.unlink()
-    http = HttpClient(RecordingTransport())
+    if "--add" in sys.argv:
+        http = HttpClient(AddingTransport())
+    else:
+        for old in DATA.glob("*.json"):
+            old.unlink()
+        http = HttpClient(RecordingTransport())
     for specs in (MUST_FIND, MUST_NOT_FIND):
         main(["check", *specs, "--format", "json", "--output", str(DATA.parent / "last.json")], http=http)
     import tempfile

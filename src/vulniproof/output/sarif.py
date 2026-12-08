@@ -82,6 +82,34 @@ def render(result: ScanResult) -> str:
                     "partialFingerprints": {"vulniproof/v1": f.key},
                 }
             )
+    for i in result.issues:
+        rid = f"vulniproof/{i.check}/{i.code}"
+        rules.setdefault(
+            rid,
+            {
+                "id": rid,
+                "name": f"{i.check}-{i.code}",
+                "shortDescription": {"text": f"{i.check}: {i.code}"},
+                "fullDescription": {"text": f"vulniproof check {i.check}, result {i.code}"},
+                "helpUri": "https://github.com/atulgote/vulniproof#checks",
+                "properties": {"tags": ["security", "supply-chain"]},
+            },
+        )
+        text = f"{i.package}{' ' + i.version if i.version else ''}: {i.message}" + (
+            f"; {i.suggestion}" if i.suggestion else ""
+        )
+        for where in i.locations or ["."]:
+            path, _, lineno = where.rpartition(":") if where.rpartition(":")[2].isdigit() else (where, "", "")
+            region = {"region": {"startLine": int(lineno)}} if lineno else {}
+            results.append(
+                {
+                    "ruleId": rid,
+                    "level": i.level if i.level in ("warning", "note") else "warning",
+                    "message": {"text": text},
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": path}, **region}}],
+                    "partialFingerprints": {"vulniproof/v1": f"{rid}:{i.package}:{i.version or ''}"},
+                }
+            )
     doc = {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",

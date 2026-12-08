@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -32,7 +33,11 @@ def test_must_find_set(http: HttpClient, tmp_path: Path) -> None:
     assert ("jinja2", "CVE-2019-10906") in by
     flask = [f for f in res.findings if f.package == "flask"]
     assert flask and not any(f.pinned for f in flask)
-    assert {s.name: s.status for s in res.sources} == {"osv": "ok", "kev": "ok", "epss": "ok"}
+    assert {s.name: s.status for s in res.sources} == {"osv": "ok", "kev": "ok", "epss": "ok", "pypi": "ok"}
+    issues = {(i.code, i.package) for i in res.issues}
+    assert ("lookalike", "reqeusts") in issues and ("lookalike", "aioohttp") in issues
+    assert ("not-on-pypi", "langchain-hallucinated-toolkit") in issues
+    assert ("old-pin", "requests") in issues
 
 
 def test_must_not_find_set(http: HttpClient, tmp_path: Path) -> None:
@@ -90,7 +95,8 @@ def test_missing_path_and_empty_folder_are_errors(http: HttpClient, tmp_path: Pa
 
 def test_no_enrich_skips_kev_and_epss(http: HttpClient, transport: RecordedTransport, tmp_path: Path) -> None:
     run(["check", "requests==2.19.0", "--no-enrich"], http, tmp_path)
-    assert not any("cisa.gov" in c or "first.org" in c for c in transport.calls)
+    hosts = {urllib.parse.urlsplit(c).hostname for c in transport.calls}
+    assert not hosts & {"www.cisa.gov", "api.first.org"}
 
 
 def test_sarif_output(http: HttpClient, tmp_path: Path) -> None:

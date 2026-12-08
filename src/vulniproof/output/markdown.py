@@ -73,6 +73,23 @@ def render(result: ScanResult) -> str:
         lines.append("")
     else:
         lines += ["No known vulnerabilities in the checked components.", ""]
+    if result.issues:
+        lines += [
+            "## Checks",
+            "",
+            "Warnings from package metadata, not published advisories. They break the policy only when "
+            "`[tool.vulniproof.ai] fail_on` names their code.",
+            "",
+            "| Check | Code | Package | Where | What | Suggestion |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+        for i in result.issues:
+            pkg = f"{i.package} {i.version}" if i.version else i.package
+            lines.append(
+                f"| {i.check} | {i.code} | {_cell(pkg)} | {_cell(', '.join(i.locations))} | {_cell(i.message)} "
+                f"| {_cell(i.suggestion or '')} |"
+            )
+        lines.append("")
     if result.unchecked:
         lines += ["## Not checked", ""]
         lines += [f"- `{_cell(u.name)}` in {_cell(u.location)}: {_cell(u.reason)}" for u in result.unchecked] + [""]
