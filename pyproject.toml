@@ -1,0 +1,68 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vulniproof"
+dynamic = ["version"]
+description = "Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects, with evidence."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.11"
+authors = [{ name = "Atul Gote" }]
+keywords = ["security", "vulnerability", "sbom", "supply-chain", "osv", "machine-learning", "ai"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/atulgote/vulniproof"
+Source = "https://github.com/atulgote/vulniproof"
+Issues = "https://github.com/atulgote/vulniproof/issues"
+Changelog = "https://github.com/atulgote/vulniproof/blob/main/CHANGELOG.md"
+Security = "https://github.com/atulgote/vulniproof/security/policy"
+
+[project.scripts]
+vulniproof = "vulniproof.cli:main"
+
+[tool.hatch.version]
+path = "src/vulniproof/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src/vulniproof", "tests", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md", "pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vulniproof"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603"]
+
+[tool.mypy]
+strict = true
+files = ["src/vulniproof", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
