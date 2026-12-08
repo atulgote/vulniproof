@@ -95,6 +95,15 @@ class Finding(BaseModel):
     sources: list[str] = Field(default_factory=list)
     summary: str = ""
     status: str = "open"
+    published: str | None = Field(None, description="earliest publication date of the merged advisories")
+    clock_start: str | None = Field(None, description="date the deadline counts from")
+    clock_source: str | None = Field(None, description="record (vulniproof-decisions.json) | published")
+    deadline: str | None = Field(None, description="date a decision is due; None: no deadline for this class")
+    policy: str = Field(
+        "",
+        description="remove-now | overdue | due | excepted | exception-expired | no-deadline | no-date",
+    )
+    exception: str | None = Field(None, description="the matching exception: owner, reason, expiry")
 
     @property
     def key(self) -> str:
@@ -115,6 +124,40 @@ class TargetInfo(BaseModel):
     error: str | None = None
 
 
+class PolicyResult(BaseModel):
+    fail_on: str
+    today: str
+    breaks: bool
+    reasons: list[str] = Field(default_factory=list, description="why the policy breaks, one line per finding")
+    notes: list[str] = Field(default_factory=list)
+    decisions_file: str | None = None
+
+
+DECISION_KINDS = (
+    "first_seen",
+    "installed_with_known_findings",
+    "malicious_not_installed",
+    "malicious_installed_by_override",
+)
+
+
+class Decision(BaseModel):
+    """One entry of vulniproof-decisions.json (schema `decisions/v1`). The earliest entry for a package and
+    advisory starts that finding's deadline clock."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    ecosystem: str = "PyPI"
+    package: str
+    version: str
+    id: str
+    severity: Severity = Severity.UNKNOWN
+    date: str
+    by: str = "unknown"
+    note: str = ""
+
+
 class ScanResult(BaseModel):
     schema_version: str = SCHEMA_VERSION
     tool: str = "vulniproof"
@@ -127,6 +170,7 @@ class ScanResult(BaseModel):
     unchecked: list[Unchecked] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+    policy: PolicyResult | None = None
 
     def counts(self) -> dict[str, int]:
         out = {s.value: 0 for s in Severity}

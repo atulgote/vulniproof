@@ -3,25 +3,89 @@ keys are an error so a typo never silently turns a check off."""
 
 from __future__ import annotations
 
+import datetime as dt
 import os
+import re
 import tomllib
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-FailOn = Literal["none", "malicious", "kev", "critical", "high", "medium", "low", "any"]
+FailOn = Literal["none", "deadline", "malicious", "kev", "critical", "high", "medium", "low", "any"]
+DECISIONS_FILE = "vulniproof-decisions.json"
+
+_DAYS = re.compile(r"^(\d{1,4})d$")
 
 
 class ConfigError(Exception):
     pass
 
 
+def _days(value: object) -> int | None:
+    """'14d' or 14 -> 14; 'none' -> no deadline."""
+    if value is None or (isinstance(value, str) and value.strip().lower() == "none"):
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 9999:
+        return value
+    if isinstance(value, str) and (m := _DAYS.match(value.strip().lower())):
+        return int(m.group(1))
+    raise ValueError(f'{value!r}: a deadline is a number of days such as "14d", or "none"')
+
+
+class Deadlines(BaseModel):
+    """Days from the clock start until a decision is due. Defaults (owner decision 2026-12-08, CISA basis):
+    KEV 14 days (BOD 22-01), Critical 15 and High 30 days (BOD 19-02), Medium 90 days, Low none.
+    A malicious package has no deadline: it is due now."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kev: int | None = 14
+    critical: int | None = 15
+    high: int | None = 30
+    medium: int | None = 90
+    low: int | None = None
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _parse(cls, value: object) -> int | None:
+        return _days(value)
+
+
+class Exception_(BaseModel):
+    """An accepted finding: owned, explained and ending on a date. A malicious package cannot be excepted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(description="advisory id or alias (CVE, GHSA, PYSEC ...)")
+    package: str | None = None
+    version: str | None = None
+    owner: str
+    reason: str
+    control: str = ""
+    expires: dt.date
+
+    @field_validator("id", "owner", "reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty")
+        return value.strip()
+
+
+class Policy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fail_on: FailOn = "deadline"
+    deadlines: Deadlines = Field(default_factory=Deadlines)
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     exclude: list[str] = Field(default_factory=list, description="paths under the root that are not scanned")
-    fail_on: FailOn = "none"
     enrich: bool = True
+    policy: Policy = Field(default_factory=Policy)
+    exceptions: list[Exception_] = Field(default_factory=list)
 
 
 def load(root: str) -> tuple[Config, str | None]:

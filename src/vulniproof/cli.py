@@ -1,5 +1,5 @@
 """Command line (design note §6.4). Exit codes: 0 nothing breaks the policy, 1 findings break it,
-2 tool or usage error (nothing was decided)."""
+2 tool or usage error (nothing was decided), 3 install refused: a package is reported malicious."""
 
 from __future__ import annotations
 
@@ -8,17 +8,18 @@ import os
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__
-from vulniproof.config import ConfigError
+from vulniproof import __version__, install
+from vulniproof import decisions as records
+from vulniproof import policy as policy_engine
+from vulniproof.config import DECISIONS_FILE, ConfigError
 from vulniproof.config import load as load_config
 from vulniproof.http import HttpClient
-from vulniproof.model import ScanResult, Severity
-from vulniproof.output import jsonout, markdown, sarif
+from vulniproof.output import cyclonedx, jsonout, markdown, sarif
 from vulniproof.scan import collect, collect_specs, evaluate
 
 EXIT_OK, EXIT_POLICY, EXIT_ERROR = 0, 1, 2
-FAIL_ON = ["none", "malicious", "kev", "critical", "high", "medium", "low", "any"]
-RENDER = {"markdown": markdown.render, "json": jsonout.render, "sarif": sarif.render}
+FAIL_ON = ["deadline", "none", "malicious", "kev", "critical", "high", "medium", "low", "any"]
+RENDER = {"markdown": markdown.render, "json": jsonout.render, "sarif": sarif.render, "cyclonedx": cyclonedx.render}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,18 +30,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"vulniproof {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
 
+    def output(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--output", "-o", metavar="FILE", help="write the report to FILE instead of the terminal")
+        p.add_argument("--exclude", action="append", default=[], metavar="PATH", help="skip PATH (repeatable)")
+
     def common(p: argparse.ArgumentParser) -> None:
         p.add_argument("--format", choices=sorted(RENDER), default="markdown", help="report format (default: markdown)")
-        p.add_argument("--output", "-o", metavar="FILE", help="write the report to FILE instead of the terminal")
+        output(p)
         p.add_argument(
             "--fail-on",
             choices=FAIL_ON,
             default=None,
-            help="exit 1 when a finding is at least this bad (default: [tool.vulniproof] fail_on, else none). "
-            "'malicious' and 'kev' fail only on those; a severity also fails on every malicious or KEV finding",
+            help="exit 1 when the policy breaks (default: [tool.vulniproof.policy] fail_on, else 'deadline': a "
+            "finding past its deadline, a malicious package or an expired exception). A severity fails on "
+            "findings at least that bad; every malicious or KEV finding fails too. 'none' never fails",
         )
         p.add_argument("--no-enrich", action="store_true", help="skip CISA KEV and FIRST EPSS")
-        p.add_argument("--exclude", action="append", default=[], metavar="PATH", help="skip PATH (repeatable)")
 
     scan = sub.add_parser("scan", help="scan a project folder, a requirement / lock file or a virtual environment")
     scan.add_argument("paths", nargs="*", default=["."], metavar="PATH")
@@ -50,28 +55,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check.add_argument("items", nargs="+", metavar="FILE_OR_SPEC")
     common(check)
+    sbom = sub.add_parser("sbom", help="write a CycloneDX 1.6 SBOM of what a scan finds (no network)")
+    sbom.add_argument("paths", nargs="*", default=["."], metavar="PATH")
+    output(sbom)
+    inst = sub.add_parser(
+        "install",
+        help="pip install with a check first: shows findings, installs, records them; refuses malicious packages",
+        description="Same arguments as 'pip install'. Resolves with pip (wheels only, nothing installed), checks "
+        "every package, shows the findings, then installs exactly the checked versions. It never refuses a "
+        "package for a vulnerability; it refuses a package reported malicious (exit 3) unless you name it with "
+        "--allow-malicious. Findings are recorded in vulniproof-decisions.json.",
+    )
+    inst.add_argument(
+        "--allow-malicious",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="install this one package even though it is reported malicious (one name per flag, no wildcard)",
+    )
     return parser
 
 
-def breaks_policy(result: ScanResult, fail_on: str) -> bool:
-    if fail_on == "none":
-        return False
-    if any(f.malicious for f in result.findings):
-        return True
-    if fail_on == "malicious":
-        return False
-    if any(f.kev for f in result.findings):
-        return True
-    if fail_on == "kev":
-        return False
-    if fail_on == "any":
-        return bool(result.findings)
-    floor = Severity(fail_on.upper()).rank
-    return any(f.severity.rank >= floor for f in result.findings)
+def install_parser() -> argparse.ArgumentParser:
+    """Only vulniproof's own option; everything else goes to pip unchanged (abbreviations off, so a pip
+    option is never mistaken for ours)."""
+    p = argparse.ArgumentParser(prog="vulniproof install", add_help=False, allow_abbrev=False)
+    p.add_argument("--allow-malicious", action="append", default=[], metavar="NAME")
+    return p
 
 
 def _is_spec(item: str) -> bool:
     return any(op in item for op in ("==", ">=", "<=", "~=", "!=", "===")) or ("@" in item and "://" in item)
+
+
+def _write(text: str, path: str | None) -> None:
+    if path:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    else:
+        sys.stdout.write(text)
 
 
 def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> int:
@@ -79,16 +101,35 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     parser = build_parser()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["install"] and not ({"-h", "--help"} & set(argv[1:2])):
+        own, pip_args = install_parser().parse_known_args(argv[1:])
+        pip_args = [a for a in pip_args if a != "--"]
+        if not pip_args:
+            parser.error("install: give what to install, as for pip install")
+        if any(not n or "*" in n or "," in n for n in own.allow_malicious):
+            parser.error("--allow-malicious takes one package name (no wildcard, no list)")
+        return install.run(pip_args, http=http or HttpClient(), allow_malicious=own.allow_malicious)
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return EXIT_OK
+    paths = getattr(args, "paths", None)
+    root = paths[0] if paths and os.path.isdir(paths[0]) else "."
     try:
-        cfg, _ = load_config(args.paths[0] if args.command == "scan" and os.path.isdir(args.paths[0]) else ".")
-    except ConfigError as exc:
+        cfg, _ = load_config(root)
+        decisions_path = os.path.join(root, DECISIONS_FILE)
+        known = records.load(decisions_path)
+    except (ConfigError, records.DecisionsError) as exc:
         print(f"vulniproof: error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    fail_on = args.fail_on or cfg.fail_on
+    if args.command == "sbom":
+        result = collect(list(args.paths), [*cfg.exclude, *args.exclude])
+        _write(cyclonedx.render(result), args.output)
+        for err in result.errors:
+            print(f"vulniproof: error: {err}", file=sys.stderr)
+        return EXIT_ERROR if result.errors else EXIT_OK
+    fail_on = args.fail_on or cfg.policy.fail_on
     if args.command == "scan":
         result = collect(list(args.paths), [*cfg.exclude, *args.exclude])
     else:
@@ -105,12 +146,14 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         result.root = " ".join(args.items)
     if result.components:
         evaluate(result, http or HttpClient(), enrich=cfg.enrich and not args.no_enrich)
-    text = RENDER[args.format](result)
-    if args.output:
-        with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-    else:
-        sys.stdout.write(text)
+    pol = policy_engine.apply(
+        result,
+        cfg,
+        fail_on=fail_on,
+        decisions=known,
+        decisions_file=DECISIONS_FILE if os.path.isfile(decisions_path) else None,
+    )
+    _write(RENDER[args.format](result), args.output)
     for err in result.errors:
         print(f"vulniproof: error: {err}", file=sys.stderr)
     for src in result.sources:
@@ -118,4 +161,4 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
             print(f"vulniproof: warning: source {src.name} failed: {src.detail}", file=sys.stderr)
     if result.errors:
         return EXIT_ERROR
-    return EXIT_POLICY if breaks_policy(result, fail_on) else EXIT_OK
+    return EXIT_POLICY if pol.breaks else EXIT_OK

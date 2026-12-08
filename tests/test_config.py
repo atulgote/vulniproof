@@ -11,13 +11,15 @@ from vulniproof.http import HttpClient
 
 def test_defaults_without_a_file(tmp_path: Path) -> None:
     cfg, path = load(str(tmp_path))
-    assert path is None and cfg.exclude == [] and cfg.fail_on == "none" and cfg.enrich
+    assert path is None and cfg.exclude == [] and cfg.policy.fail_on == "deadline" and cfg.enrich
 
 
 def test_pyproject_table(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.vulniproof]\nexclude = ["a"]\nfail_on = "high"\n')
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.vulniproof]\nexclude = ["a"]\n[tool.vulniproof.policy]\nfail_on = "high"\n'
+    )
     cfg, path = load(str(tmp_path))
-    assert cfg.exclude == ["a"] and cfg.fail_on == "high" and path and path.endswith("pyproject.toml")
+    assert cfg.exclude == ["a"] and cfg.policy.fail_on == "high" and path and path.endswith("pyproject.toml")
 
 
 def test_unknown_key_is_an_error_not_ignored(tmp_path: Path) -> None:
@@ -27,7 +29,7 @@ def test_unknown_key_is_an_error_not_ignored(tmp_path: Path) -> None:
 
 
 def test_bad_value_is_an_error(tmp_path: Path) -> None:
-    (tmp_path / "vulniproof.toml").write_text('fail_on = "sometimes"\n')
+    (tmp_path / "vulniproof.toml").write_text('[policy]\nfail_on = "sometimes"\n')
     with pytest.raises(ConfigError):
         load(str(tmp_path))
 
@@ -39,7 +41,9 @@ def test_config_error_exits_2(tmp_path: Path, http: HttpClient) -> None:
 
 
 def test_exclude_from_config_and_cli(tmp_path: Path, http: HttpClient) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.vulniproof]\nexclude = ["vendored"]\nfail_on = "any"\n')
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.vulniproof]\nexclude = ["vendored"]\n[tool.vulniproof.policy]\nfail_on = "any"\n'
+    )
     (tmp_path / "vendored").mkdir()
     (tmp_path / "vendored" / "requirements.txt").write_text("requests==2.19.0\n")
     (tmp_path / "other").mkdir()
