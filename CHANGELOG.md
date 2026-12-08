@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### README (for 0.1.0rc1)
+
+- Badges (CI, OpenSSF Scorecard, PyPI, licence) and a 3-command quick start. Links are absolute, so they
+  work on PyPI too.
+
 ### NVD severity add-on, off by default (for 0.1.0rc1)
 
 - `--nvd` (or `nvd = true`, or your own `NVD_API_KEY`): NIST NVD fills in the severity of findings that have

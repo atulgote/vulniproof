@@ -1,6 +1,19 @@
 # vulniproof
 
+[![CI](https://github.com/atulgote/vulniproof/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/atulgote/vulniproof/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/atulgote/vulniproof/badge)](https://scorecard.dev/viewer/?uri=github.com/atulgote/vulniproof)
+[![PyPI](https://img.shields.io/pypi/v/vulniproof)](https://pypi.org/project/vulniproof/)
+[![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](https://github.com/atulgote/vulniproof/blob/main/LICENSE)
+
 Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects, with evidence.
+
+## Quick start
+
+```bash
+pipx install vulniproof                 # or: pip install vulniproof
+vulniproof scan                         # your project folder: dependencies, lock files, venvs, models, notebooks
+vulniproof install transformers         # instead of pip install: shows the findings first, then installs
+```
 
 > **Status: test releases.** `0.1.0a2` scans, checks, applies a policy, writes an SBOM and guards installs; the
 > AI checks A1 and A3-A6 are in `main` for `0.1.0a3`. The first full release, `0.1.0`, is planned for
@@ -30,13 +43,13 @@ safe fix pipeline (plan, dry run, apply, verify, restore) with a before / after 
 ## Principles
 
 - **What leaves your machine** is package names and versions sent to the public advisory APIs, nothing else
-  ([details and each source's terms](docs/data-sources.md)).
+  ([details and each source's terms](https://github.com/atulgote/vulniproof/blob/main/docs/data-sources.md)).
 - **A wrong "safe" is worse than no answer.** When vulniproof cannot tell, it says so.
 - **It never blocks your install** of a merely vulnerable package; it informs and records.
 
 ## Install and use
 
-The [user guide](docs/guide.md) walks through each stage (no project yet, a new project, adding a library, an
+The [user guide](https://github.com/atulgote/vulniproof/blob/main/docs/guide.md) walks through each stage (no project yet, a new project, adding a library, an
 older project), every command, the settings, CI and pre-commit.
 
 ```bash
@@ -175,12 +188,12 @@ installed (exit 3) unless you name it: `--allow-malicious <name>`, one name per 
 ## NVD notice
 
 This product uses the NVD API but is not endorsed or certified by the NVD. (Only with `--nvd`, `nvd = true`
-or your own `NVD_API_KEY`; see the [user guide](docs/guide.md#severity-from-nvd-optional).)
+or your own `NVD_API_KEY`; see the [user guide](https://github.com/atulgote/vulniproof/blob/main/docs/guide.md#severity-from-nvd-optional).)
 
 ## Support
 
-Best effort, no SLA. Report security problems privately as described in [SECURITY.md](SECURITY.md).
+Best effort, no SLA. Report security problems privately as described in [SECURITY.md](https://github.com/atulgote/vulniproof/blob/main/SECURITY.md).
 
 ## Licence
 
-[Apache-2.0](LICENSE). Copyright 2026 Atul Gote.
+[Apache-2.0](https://github.com/atulgote/vulniproof/blob/main/LICENSE). Copyright 2026 Atul Gote.
