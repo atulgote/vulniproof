@@ -79,6 +79,36 @@ def test_osv_down_is_an_error_never_no_findings(tmp_path: Path) -> None:
     assert res.findings == [] and "nothing was decided" in res.errors[0]
 
 
+def test_osv_down_markdown_and_sarif_never_read_as_clean(tmp_path: Path) -> None:
+    http = HttpClient(RecordedTransport(fail={"api.osv.dev"}), sleep=lambda s: None)
+    md, sar = tmp_path / "r.md", tmp_path / "r.sarif"
+    assert main(["check", "requests==2.19.0", "--output", str(md)], http=http) == 2
+    text = md.read_text(encoding="utf-8")
+    assert "**not decided**" in text and "not** a clean result" in text
+    assert "nothing breaks the policy" not in text and "No known vulnerabilities" not in text
+    assert main(["check", "requests==2.19.0", "--format", "sarif", "--output", str(sar)], http=http) == 2
+    inv = json.loads(sar.read_text(encoding="utf-8"))["runs"][0]["invocations"][0]
+    assert inv["executionSuccessful"] is False
+    assert "nothing was decided" in inv["toolExecutionNotifications"][0]["message"]["text"]
+
+
+def test_clean_run_says_so_in_markdown_and_sarif(http: HttpClient, tmp_path: Path) -> None:
+    md, sar = tmp_path / "r.md", tmp_path / "r.sarif"
+    assert main(["check", *MUST_NOT_FIND, "--output", str(md)], http=http) == 0
+    assert "nothing breaks the policy" in md.read_text(encoding="utf-8")
+    main(["check", *MUST_NOT_FIND, "--format", "sarif", "--output", str(sar)], http=http)
+    inv = json.loads(sar.read_text(encoding="utf-8"))["runs"][0]["invocations"][0]
+    assert inv == {"executionSuccessful": True, "toolExecutionNotifications": []}
+
+
+def test_check_bare_name_hints_at_a_version(http: HttpClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    code, res = run(["check", "requests"], http, tmp_path)
+    assert code == 2 and res.errors == ["requests: does not exist (to check a package, give a version: name==1.2.3)"]
+    code, res = run(["check", "requirements.txt"], http, tmp_path)
+    assert code == 2 and res.errors == ["requirements.txt: does not exist"]
+
+
 def test_kev_down_is_reported_not_hidden(tmp_path: Path) -> None:
     http = HttpClient(RecordedTransport(fail={"cisa.gov"}), sleep=lambda s: None)
     code, res = run(["check", *MUST_FIND], http, tmp_path)
