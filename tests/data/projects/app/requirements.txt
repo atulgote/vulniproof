@@ -1,0 +1,6 @@
+-r requirements/dev.txt
+requests==2.19.0 \
+    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000
+jinja2==2.10  # template engine
+# a comment line
+numpy

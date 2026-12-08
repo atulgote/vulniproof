@@ -1,0 +1,11 @@
+version = 1
+
+[[package]]
+name = "sample-app"
+version = "0.1.0"
+source = { editable = "." }
+
+[[package]]
+name = "Jinja2"
+version = "2.10"
+source = { registry = "https://pypi.org/simple" }

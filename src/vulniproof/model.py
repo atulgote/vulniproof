@@ -1,0 +1,135 @@
+"""Stable data types (architecture §4). Schema `findings/v1`: fields may be added, never removed or renamed."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SCHEMA_VERSION = "findings/v1"
+
+
+class Severity(StrEnum):
+    """Severity as the advisory source states it. vulniproof never invents or computes one."""
+
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+    UNKNOWN = "UNKNOWN"
+
+    @property
+    def rank(self) -> int:
+        return _RANK[self]
+
+    @classmethod
+    def parse(cls, value: str | None) -> Severity:
+        text = (value or "").strip().upper()
+        if text == "MODERATE":  # GitHub advisories say MODERATE
+            return cls.MEDIUM
+        try:
+            return cls(text)
+        except ValueError:
+            return cls.UNKNOWN
+
+
+_RANK = {
+    Severity.CRITICAL: 4,
+    Severity.HIGH: 3,
+    Severity.MEDIUM: 2,
+    Severity.LOW: 1,
+    Severity.UNKNOWN: 0,
+}
+
+
+class Component(BaseModel):
+    """One package at one version, found in one place."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ecosystem: str = "PyPI"
+    name: str = Field(description="PEP 503 normalised name")
+    version: str
+    location: str = Field(description="file or environment, relative to the scanned root, '/' separators")
+    line: int | None = None
+    pinned: bool = Field(True, description="False: the version is the lowest one a range allows")
+
+    @property
+    def purl(self) -> str:
+        return f"pkg:pypi/{self.name}@{self.version}"
+
+
+class Unchecked(BaseModel):
+    """A requirement vulniproof could not check, listed so it is never silently skipped."""
+
+    name: str
+    location: str
+    line: int | None = None
+    reason: str
+
+
+class Cvss(BaseModel):
+    type: str
+    vector: str
+
+
+class Finding(BaseModel):
+    id: str = Field(description="canonical id: CVE first, else GHSA, else the source id")
+    aliases: list[str] = Field(default_factory=list)
+    ecosystem: str = "PyPI"
+    package: str
+    version: str
+    severity: Severity = Severity.UNKNOWN
+    severity_source: str | None = Field(None, description="where the severity came from: ghsa, osv, nvd")
+    cvss: list[Cvss] = Field(default_factory=list)
+    malicious: bool = Field(False, description="reported as a malicious package (OSV MAL-)")
+    kev: bool = False
+    kev_date_added: str | None = None
+    epss: float | None = None
+    epss_percentile: float | None = None
+    epss_date: str | None = None
+    fixed_versions: list[str] = Field(default_factory=list)
+    next_fix: str | None = None
+    locations: list[str] = Field(default_factory=list)
+    pinned: bool = True
+    sources: list[str] = Field(default_factory=list)
+    summary: str = ""
+    status: str = "open"
+
+    @property
+    def key(self) -> str:
+        return f"{self.ecosystem}:{self.package}:{self.version}:{self.id}"
+
+
+class SourceInfo(BaseModel):
+    name: str
+    status: str = Field(description="ok | failed | skipped")
+    detail: str = ""
+    fetched_at: str | None = None
+
+
+class TargetInfo(BaseModel):
+    kind: str
+    path: str
+    components: int = 0
+    error: str | None = None
+
+
+class ScanResult(BaseModel):
+    schema_version: str = SCHEMA_VERSION
+    tool: str = "vulniproof"
+    tool_version: str
+    generated_at: str
+    root: str = Field(description="what was scanned, as given on the command line")
+    targets: list[TargetInfo] = Field(default_factory=list)
+    sources: list[SourceInfo] = Field(default_factory=list)
+    components: list[Component] = Field(default_factory=list)
+    unchecked: list[Unchecked] = Field(default_factory=list)
+    findings: list[Finding] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+
+    def counts(self) -> dict[str, int]:
+        out = {s.value: 0 for s in Severity}
+        for f in self.findings:
+            out[f.severity.value] += 1
+        return out

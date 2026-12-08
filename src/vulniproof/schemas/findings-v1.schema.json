@@ -1,0 +1,432 @@
+{
+  "$defs": {
+    "Component": {
+      "description": "One package at one version, found in one place.",
+      "properties": {
+        "ecosystem": {
+          "default": "PyPI",
+          "title": "Ecosystem",
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "location": {
+          "description": "file or environment, relative to the scanned root, '/' separators",
+          "title": "Location",
+          "type": "string"
+        },
+        "name": {
+          "description": "PEP 503 normalised name",
+          "title": "Name",
+          "type": "string"
+        },
+        "pinned": {
+          "default": true,
+          "description": "False: the version is the lowest one a range allows",
+          "title": "Pinned",
+          "type": "boolean"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "location"
+      ],
+      "title": "Component",
+      "type": "object"
+    },
+    "Cvss": {
+      "properties": {
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "vector": {
+          "title": "Vector",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "vector"
+      ],
+      "title": "Cvss",
+      "type": "object"
+    },
+    "Finding": {
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "cvss": {
+          "items": {
+            "$ref": "#/$defs/Cvss"
+          },
+          "title": "Cvss",
+          "type": "array"
+        },
+        "ecosystem": {
+          "default": "PyPI",
+          "title": "Ecosystem",
+          "type": "string"
+        },
+        "epss": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Epss"
+        },
+        "epss_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Epss Date"
+        },
+        "epss_percentile": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Epss Percentile"
+        },
+        "fixed_versions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fixed Versions",
+          "type": "array"
+        },
+        "id": {
+          "description": "canonical id: CVE first, else GHSA, else the source id",
+          "title": "Id",
+          "type": "string"
+        },
+        "kev": {
+          "default": false,
+          "title": "Kev",
+          "type": "boolean"
+        },
+        "kev_date_added": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kev Date Added"
+        },
+        "locations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Locations",
+          "type": "array"
+        },
+        "malicious": {
+          "default": false,
+          "description": "reported as a malicious package (OSV MAL-)",
+          "title": "Malicious",
+          "type": "boolean"
+        },
+        "next_fix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Fix"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "pinned": {
+          "default": true,
+          "title": "Pinned",
+          "type": "boolean"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "default": "UNKNOWN"
+        },
+        "severity_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "where the severity came from: ghsa, osv, nvd",
+          "title": "Severity Source"
+        },
+        "sources": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "status": {
+          "default": "open",
+          "title": "Status",
+          "type": "string"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "package",
+        "version"
+      ],
+      "title": "Finding",
+      "type": "object"
+    },
+    "Severity": {
+      "description": "Severity as the advisory source states it. vulniproof never invents or computes one.",
+      "enum": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "UNKNOWN"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "SourceInfo": {
+      "properties": {
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "fetched_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fetched At"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "description": "ok | failed | skipped",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ],
+      "title": "SourceInfo",
+      "type": "object"
+    },
+    "TargetInfo": {
+      "properties": {
+        "components": {
+          "default": 0,
+          "title": "Components",
+          "type": "integer"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path"
+      ],
+      "title": "TargetInfo",
+      "type": "object"
+    },
+    "Unchecked": {
+      "description": "A requirement vulniproof could not check, listed so it is never silently skipped.",
+      "properties": {
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "location": {
+          "title": "Location",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "location",
+        "reason"
+      ],
+      "title": "Unchecked",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/atulgote/vulniproof/schemas/findings-v1.schema.json",
+  "properties": {
+    "components": {
+      "items": {
+        "$ref": "#/$defs/Component"
+      },
+      "title": "Components",
+      "type": "array"
+    },
+    "errors": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Errors",
+      "type": "array"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "generated_at": {
+      "title": "Generated At",
+      "type": "string"
+    },
+    "root": {
+      "description": "what was scanned, as given on the command line",
+      "title": "Root",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "findings/v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/SourceInfo"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "targets": {
+      "items": {
+        "$ref": "#/$defs/TargetInfo"
+      },
+      "title": "Targets",
+      "type": "array"
+    },
+    "tool": {
+      "default": "vulniproof",
+      "title": "Tool",
+      "type": "string"
+    },
+    "tool_version": {
+      "title": "Tool Version",
+      "type": "string"
+    },
+    "unchecked": {
+      "items": {
+        "$ref": "#/$defs/Unchecked"
+      },
+      "title": "Unchecked",
+      "type": "array"
+    }
+  },
+  "required": [
+    "tool_version",
+    "generated_at",
+    "root"
+  ],
+  "title": "vulniproof findings/v1",
+  "type": "object"
+}

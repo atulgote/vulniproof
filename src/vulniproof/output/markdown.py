@@ -1,0 +1,60 @@
+"""A short human report (also the terminal output)."""
+
+from __future__ import annotations
+
+from vulniproof.model import ScanResult, Severity
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", r"\|").replace("<", "&lt;").replace(">", "&gt;").replace("\n", " ")
+
+
+def render(result: ScanResult) -> str:
+    counts = result.counts()
+    lines = [
+        f"# vulniproof report ({result.generated_at})",
+        "",
+        f"Scanned: `{_cell(result.root)}`, {len(result.targets)} target(s), {len(result.components)} component(s)",
+        "",
+        "| Critical | High | Medium | Low | Unknown | In CISA KEV | Malicious |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        f"| {counts['CRITICAL']} | {counts['HIGH']} | {counts['MEDIUM']} | {counts['LOW']} | {counts['UNKNOWN']} "
+        f"| {sum(f.kev for f in result.findings)} | {sum(f.malicious for f in result.findings)} |",
+        "",
+    ]
+    if result.errors:
+        lines += ["## Errors (nothing was decided for these)", ""]
+        lines += [f"- {_cell(e)}" for e in result.errors] + [""]
+    failed = [s for s in result.sources if s.status == "failed"]
+    if failed:
+        lines += ["## Sources that failed", ""]
+        lines += [f"- {s.name}: {_cell(s.detail)}" for s in failed] + [""]
+    if result.findings:
+        lines += [
+            "## Findings",
+            "",
+            "| Severity | KEV | EPSS | Package | Version | Id | Fix | Where |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for f in sorted(result.findings, key=lambda f: (not f.malicious, not f.kev, -f.severity.rank, f.package)):
+            sev = "MALICIOUS" if f.malicious else f.severity.value
+            fix = "remove it" if f.malicious else (f.next_fix or "none known")
+            ver = f.version if f.pinned else f"{f.version} (lowest allowed)"
+            epss = "" if f.epss is None else f"{f.epss:.3f}"
+            lines.append(
+                f"| {sev} | {'yes' if f.kev else ''} | {epss} | {_cell(f.package)} | {_cell(ver)} | {_cell(f.id)} "
+                f"| {_cell(fix)} | {_cell(', '.join(f.locations))} |"
+            )
+        lines.append("")
+    else:
+        lines += ["No known vulnerabilities in the checked components.", ""]
+    if result.unchecked:
+        lines += ["## Not checked", ""]
+        lines += [f"- `{_cell(u.name)}` in {_cell(u.location)}: {_cell(u.reason)}" for u in result.unchecked] + [""]
+    unknown = counts[Severity.UNKNOWN.value]
+    if unknown:
+        lines += [
+            f"{unknown} finding(s) have no severity from their source (shown as Unknown, not guessed).",
+            "",
+        ]
+    return "\n".join(lines)
