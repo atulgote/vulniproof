@@ -1,0 +1,50 @@
+# Data sources and their terms
+
+vulniproof does not ship any advisory data. At run time it asks public services about the packages it found and
+shows you the answers. This page records which services those are, what each one's terms say, and how vulniproof
+keeps to them. Each entry is dated: terms change, so check them again before each release
+(release gate R8).
+
+This is the maintainer's reading of public pages, not legal advice.
+
+| Source | Used for | Sent | Terms (checked 2026-12-08) | How vulniproof keeps to them |
+| --- | --- | --- | --- | --- |
+| [OSV](https://osv.dev) API | Advisories, fixed versions, malicious-package reports | Package names and versions | No licence of its own; each record keeps its upstream database's licence (below). No rate limit: "Currently there are no limits on the API." ([API docs](https://google.github.io/osv.dev/api/)) | Batched queries; at most 3 retries with back-off; every finding keeps its record id (SARIF and CycloneDX link to the record) |
+| [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | "Known exploited" flag and the date CISA added it | Nothing: the whole catalogue is downloaded | CC0 1.0: "You may use this data in any legal manner." The CISA logo and DHS seal may not be used ([licence](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt)) | Named as the source; no logo or seal |
+| [FIRST EPSS](https://www.first.org/epss/) | Chance of exploitation in the next 30 days | CVE ids of the findings | Free, no registration. "Attribution is requested when EPSS data is used in publications or products." The API is meant for "one CVE or a small batch", not bulk copies ([FAQ](https://www.first.org/epss/faq), [data](https://www.first.org/epss/data)) | Only the CVEs of the findings, 80 per request; attribution in NOTICE, in each report's sources, and in the Markdown report's last line |
+| [PyPI JSON API](https://docs.pypi.org/api/json/) | Check A1: does the project exist, release dates, yanked flags | Package names | [PyPI Terms of Service](https://policies.python.org/pypi.org/Terms-of-Service/) (25 Feb 2025): abuse or "excessively frequent requests" can lead to suspension; no numeric limit stated | One request per distinct name, 4 at a time, only for names declared in requirement, `pyproject.toml` and lock files; names in `allow_names` are not sent; `--no-ai` turns it off |
+
+## Licences of the advisory records OSV returns for PyPI
+
+OSV's [source list](https://github.com/google/osv.dev/blob/master/source.yaml) shows which databases feed PyPI
+records:
+
+| Record ids | Database | Licence (checked 2026-12-08) |
+| --- | --- | --- |
+| `PYSEC-` | [PyPA Advisory Database](https://github.com/pypa/advisory-database) | CC BY 4.0 |
+| `GHSA-` | [GitHub Advisory Database](https://github.com/github/advisory-database) | CC BY 4.0 |
+| `MAL-` | [OpenSSF malicious-packages](https://github.com/ossf/malicious-packages) | Apache-2.0 (the repository's licence; no separate data licence stated) |
+| `CVE-` | OSV's own conversion of CVE records | Not checked yet: to check before 0.1.0 |
+
+CC BY 4.0 asks anyone who shares the material to credit the source and link to it. vulniproof shows advisory
+text (a summary, fixed versions) in its reports. Every finding keeps its record id and a link to the record, and
+the report lists the sources it used. **If you publish a report, keep those ids, links and the source line.**
+
+## Not used in 0.1.0
+
+- **NVD.** vulniproof does not call the NVD API. CycloneDX output links to `nvd.nist.gov` pages for CVE ids,
+  which is only a link. The NVD terms page could not be read on 2026-12-08 (it did not render). Check it again
+  before any NVD API use is added.
+- **endoflife.date.** Planned for a later version (end-of-life Python and framework versions). Not used yet.
+
+## What leaves your machine
+
+- `scan` and `check`: package names and versions to OSV; the CVE ids of the findings to FIRST; the KEV
+  catalogue download sends nothing; package names to PyPI for check A1 (`--no-ai` turns this off).
+- `--no-enrich`: no KEV download and no EPSS request.
+- `sbom`: nothing; it does not use the network.
+- `install`: the same as `check`, plus pip's own downloads from your configured index.
+- Never sent: file contents, code, model files, `.env` values, paths, user names, e-mail addresses. Checks A3-A6
+  run without the network.
+- Every request carries the header `User-Agent: vulniproof/<version>`. Your proxy settings (`HTTPS_PROXY`) are
+  used.

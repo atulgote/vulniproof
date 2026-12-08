@@ -96,6 +96,56 @@ jobs:
           cat scan.md >> "$GITHUB_STEP_SUMMARY"
           exit "${status:-0}"
 
+  fresh-install:
+    # R5 / VP-63: on a clean machine, install the built wheel and scan a small AI project in under 5 minutes.
+    name: Fresh install + timed scan (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build the wheel
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.txt
+          python -m build --wheel --outdir dist
+      - name: Install into a clean environment and scan a sample project (timed)
+        run: |
+          start=$(date +%s)
+          bin=bin; [ "$RUNNER_OS" = "Windows" ] && bin=Scripts
+          python -m venv "$RUNNER_TEMP/fresh"
+          py="$RUNNER_TEMP/fresh/$bin/python"
+          "$py" -m pip install --quiet --require-hashes -r requirements-runtime.txt
+          "$py" -m pip install --quiet --no-deps dist/*.whl
+          "$py" -m pip check
+          sample="$RUNNER_TEMP/sample"
+          mkdir -p "$sample"
+          printf '%s\n' torch==2.5.1 transformers==4.46.0 numpy==1.26.4 requests==2.31.0 fastapi==0.115.0 \
+            > "$sample/requirements.txt"
+          printf '%s\n' 'import torch' 'from transformers import AutoModel' \
+            'model = AutoModel.from_pretrained("bert-base-uncased")' 'state = torch.load("model.pt")' \
+            > "$sample/train.py"
+          cd "$sample"
+          "$RUNNER_TEMP/fresh/$bin/vulniproof" --version
+          "$RUNNER_TEMP/fresh/$bin/vulniproof" scan --fail-on none --output report.md || status=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          took=$(( $(date +%s) - start ))
+          echo "install + scan took ${took} s (limit 300 s), exit ${status:-0}" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q 'CVE-' report.md                       # the scan looked the pins up and found something
+          grep -q 'unpinned-model' report.md             # the file checks ran
+          [ "${status:-0}" = 0 ] && [ "$took" -lt 300 ]
+
   zizmor:
     name: Workflow audit (zizmor)
     runs-on: ubuntu-latest
@@ -125,7 +175,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, test, build, self-scan, zizmor, dependency-review]
+    needs: [lint, test, build, fresh-install, self-scan, zizmor, dependency-review]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

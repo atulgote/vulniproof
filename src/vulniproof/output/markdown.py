@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 
 from vulniproof.model import Finding, ScanResult, Severity
+from vulniproof.sources import epss, kev, osv, pypi
+
+CREDIT = {m.NAME: m.ATTRIBUTION for m in (osv, kev, epss, pypi)}
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -114,4 +117,7 @@ def render(result: ScanResult) -> str:
             f"{unknown} finding(s) have no severity from their source (shown as Unknown, not guessed).",
             "",
         ]
+    used = [CREDIT[s.name] for s in result.sources if s.status == "ok" and s.name in CREDIT]
+    if used:  # the sources' terms ask for credit (docs/data-sources.md)
+        lines += ["Data: " + "; ".join(used) + ".", ""]
     return "\n".join(lines)

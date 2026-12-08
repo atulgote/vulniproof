@@ -101,6 +101,18 @@ def test_clean_run_says_so_in_markdown_and_sarif(http: HttpClient, tmp_path: Pat
     assert inv == {"executionSuccessful": True, "toolExecutionNotifications": []}
 
 
+def test_markdown_credits_the_sources_it_used(http: HttpClient, tmp_path: Path) -> None:
+    md = tmp_path / "r.md"
+    main(["check", *MUST_FIND, "--output", str(md)], http=http)
+    last = md.read_text(encoding="utf-8").strip().splitlines()[-1]
+    assert last.startswith("Data: OSV (https://osv.dev)")
+    assert "CISA Known Exploited Vulnerabilities Catalog" in last and "EPSS scores by FIRST" in last
+    assert "PyPI JSON API" in last
+    main(["check", *MUST_FIND, "--no-enrich", "--no-ai", "--output", str(md)], http=http)
+    last = md.read_text(encoding="utf-8").strip().splitlines()[-1]
+    assert last.startswith("Data: OSV") and "FIRST" not in last and "PyPI" not in last
+
+
 def test_check_bare_name_hints_at_a_version(http: HttpClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     code, res = run(["check", "requests"], http, tmp_path)
