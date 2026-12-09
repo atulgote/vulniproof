@@ -8,7 +8,10 @@ responses under tests/data, which keep their sources' terms):
 
 - OSV (https://osv.dev): vulnerability records. Each record keeps the licence of its upstream database
   (for example the GitHub Advisory Database and the PyPA Advisory Database, CC-BY 4.0; OpenSSF
-  malicious-packages, Apache-2.0).
+  malicious-packages, Apache-2.0; CVE records converted by OSV.dev, CC-BY 4.0).
+- Optional: the NVD API of the National Institute of Standards and Technology (https://nvd.nist.gov), only
+  with --nvd, nvd = true or an NVD_API_KEY. This product uses the NVD API but is not endorsed or certified by
+  the NVD.
 - CISA Known Exploited Vulnerabilities Catalog (https://www.cisa.gov/known-exploited-vulnerabilities-catalog).
 - EPSS scores by FIRST (https://www.first.org/epss).
 - The PyPI JSON API (https://pypi.org): project names, release dates and yanked flags for check A1.

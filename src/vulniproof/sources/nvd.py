@@ -17,7 +17,7 @@ from vulniproof.model import Severity
 NAME = "nvd"
 URL = "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={}"
 NOTICE = "This product uses the NVD API but is not endorsed or certified by the NVD."
-ATTRIBUTION = f"NVD (https://nvd.nist.gov), severity for findings without one. {NOTICE}"
+ATTRIBUTION = f"NVD by NIST (https://nvd.nist.gov), severity for findings without one. {NOTICE}"
 KEY_ENV = "NVD_API_KEY"
 MAX_LOOKUPS = 50
 GAP_NO_KEY, GAP_KEY = 6.5, 0.7
