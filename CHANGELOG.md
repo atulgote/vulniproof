@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - NOTICE and docs/data-sources.md: CVE Program Terms of Use for `CVE-` records (MITRE's copyright line and
   licence, as the terms ask for copies).
+- docs/data-sources.md: NVD API terms page read by the maintainer (2026-12-10); the notice and the NIST credit
+  already shown are all it asks for.
 
 ## 0.1.0rc1 (release candidate; date set when the maintainer tags it)
 

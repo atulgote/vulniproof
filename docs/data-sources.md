@@ -45,8 +45,8 @@ With `--nvd`, `nvd = true` or the user's own `NVD_API_KEY`, vulniproof asks the
   `nvdNotice`, CycloneDX `vulniproof:nvd-notice`): "This product uses the NVD API but is not endorsed or
   certified by the NVD." Values from NVD are marked "(NVD)" / `severity_source: "nvd"`.
 - **Terms page:** <https://nvd.nist.gov/developers/terms-of-use> needs a browser (it did not render for an
-  automated reader on 2026-12-08 or 2026-12-09). The notice wording is the one NVD asks API users to show
-  (design decision PK-12); **the maintainer reads the page before the release (R8).**
+  automated reader). **Read by the maintainer in a browser on 2026-12-10:** it asks only for the notice above and
+  the NIST credit below, both already shown (R8). If vulniproof gets its own website, the notice goes there too.
 - **NIST:** NIST's [licensing statement](https://www.nist.gov/open/license) (read 2026-12-09) says works by NIST
   employees "generally are not subject to copyright protection within the United States" and asks users to
   "explicitly acknowledge the National Institute of Standards and Technology as the source of the data". The
