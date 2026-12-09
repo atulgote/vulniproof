@@ -168,6 +168,95 @@ jobs:
           print(sorted(names))
           EOF
 
+  action:
+    # AD-18: the optional GitHub Action is only a wrapper. Run it and the plain command line on the same project:
+    # the same reports (apart from time stamps) and the same exit code, on every OS.
+    name: Action = CLI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Sample project
+        run: |
+          mkdir -p "$RUNNER_TEMP/sample"
+          printf '%s\n' requests==2.19.0 jinja2==2.10 > "$RUNNER_TEMP/sample/requirements.txt"
+          echo "SAMPLE=$RUNNER_TEMP/sample" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/out"
+      - name: The Action
+        id: action
+        uses: ./
+        with:
+          path: ${{ env.SAMPLE }}
+          fail-on: none
+          reports: |
+            json=${{ env.OUT }}/action.json
+            sarif=${{ env.OUT }}/action.sarif
+            markdown=${{ env.OUT }}/action.md
+      - name: The Action breaks the policy with exit code 1, like the CLI
+        id: action-fail
+        continue-on-error: true
+        uses: ./
+        with:
+          path: ${{ env.SAMPLE }}
+          fail-on: high
+          args: --no-ai --no-enrich
+      - name: The command line, built and installed the normal way
+        env:
+          ACTION_CODE: ${{ steps.action.outputs.exit-code }}
+          FAIL_CODE: ${{ steps.action-fail.outputs.exit-code }}
+          FAIL_OUTCOME: ${{ steps.action-fail.outcome }}
+        run: |
+          python -m pip install --quiet --require-hashes -r requirements-dev.txt
+          python -m build --wheel --outdir dist
+          bin=bin; [ "$RUNNER_OS" = "Windows" ] && bin=Scripts
+          python -m venv "$RUNNER_TEMP/cli"
+          "$RUNNER_TEMP/cli/$bin/python" -m pip install --quiet --require-hashes -r requirements-runtime.txt
+          "$RUNNER_TEMP/cli/$bin/python" -m pip install --quiet --no-deps dist/*.whl
+          vp="$RUNNER_TEMP/cli/$bin/vulniproof"
+          "$vp" scan "$SAMPLE" --fail-on none --report "json=$OUT/cli.json" --report "sarif=$OUT/cli.sarif" \
+            --report "markdown=$OUT/cli.md"
+          cli_code=$?
+          set +e
+          "$vp" scan "$SAMPLE" --fail-on high --no-ai --no-enrich > /dev/null
+          cli_fail=$?
+          set -e
+          echo "exit codes: action $ACTION_CODE / cli $cli_code; fail-on high: action $FAIL_CODE ($FAIL_OUTCOME) / cli $cli_fail"
+          [ "$ACTION_CODE" = "$cli_code" ] && [ "$FAIL_CODE" = "$cli_fail" ] && [ "$cli_fail" = 1 ]
+          [ "$FAIL_OUTCOME" = failure ]
+          python - "$OUT" <<'EOF'
+          import json, re, sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          def norm(name):
+              text = (out / name).read_text(encoding="utf-8")
+              if name.endswith(".json"):
+                  doc = json.loads(text)
+                  doc["generated_at"] = ""
+                  for s in doc["sources"]:
+                      s["fetched_at"] = None
+                  return json.dumps(doc, sort_keys=True)
+              return re.sub(r"^# vulniproof report \(.*\)$", "", text, count=1, flags=re.M)
+          for ext in ("json", "sarif", "md"):
+              assert norm(f"action.{ext}") == norm(f"cli.{ext}"), ext
+          doc = json.loads((out / "action.json").read_text(encoding="utf-8"))
+          assert doc["findings"], "the sample's old pins must have findings"
+          print("Action and CLI reports match:", len(doc["findings"]), "findings")
+          EOF
+
   zizmor:
     name: Workflow audit (zizmor)
     runs-on: ubuntu-latest
@@ -197,7 +286,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, test, build, fresh-install, self-scan, zizmor, dependency-review]
+    needs: [lint, test, build, fresh-install, action, self-scan, zizmor, dependency-review]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

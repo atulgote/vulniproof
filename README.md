@@ -50,7 +50,8 @@ safe fix pipeline (plan, dry run, apply, verify, restore) with a before / after 
 ## Install and use
 
 The [user guide](https://github.com/atulgote/vulniproof/blob/main/docs/guide.md) walks through each stage (no project yet, a new project, adding a library, an
-older project), every command, the settings, CI and pre-commit.
+older project), every command, the settings, CI and pre-commit. Everything works from the command line on any
+CI; a GitHub Action is there too, as an optional shortcut for the same command.
 
 ```bash
 pip install --pre vulniproof          # test releases; plain `pip install vulniproof` from 16 December 2026
@@ -60,6 +61,7 @@ vulniproof scan .venv                 # one virtual environment
 vulniproof check requirements.txt     # before installing anything
 vulniproof check "requests==2.19.0"   # one package
 vulniproof scan --format sarif -o vulniproof.sarif   # in CI
+vulniproof scan --report sarif=r.sarif --report markdown=r.md   # several reports from one run
 vulniproof sbom -o bom.json           # CycloneDX 1.6 SBOM of what a scan finds (no network)
 vulniproof install requests==2.32.5   # same arguments as pip install; checks first, then installs
 ```

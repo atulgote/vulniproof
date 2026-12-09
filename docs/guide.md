@@ -240,6 +240,16 @@ To get an SBOM with the vulnerabilities in it, use `vulniproof scan --format cyc
 
 Output to a file or a pipe is always UTF-8.
 
+### Several reports from one run
+
+```bash
+vulniproof scan --report sarif=vulniproof.sarif --report markdown=vulniproof.md --report json=vulniproof.json
+```
+
+Each `--report FORMAT=FILE` writes the same result in another format. The look-ups run once, so the reports
+never disagree. `FILE` `-` means the terminal. With only `--report` options nothing else is printed;
+`--format` and `-o` still work and can be combined with them.
+
 ## Settings
 
 Settings are read from `vulniproof.toml`, else from `[tool.vulniproof]` in `pyproject.toml`, in the folder you
@@ -338,6 +348,40 @@ jobs:
 
 Findings then appear under the repository's Security tab, each at its file and line. The actions are pinned
 to commit hashes; update them with Dependabot or by hand.
+
+### The optional GitHub Action
+
+The recipe above needs nothing but the command line and works the same on any CI. If you prefer a shorter
+workflow, this repository is also a GitHub Action. It runs exactly the command above: it has no feature of its
+own and exits with the command's exit code, so you never need it.
+
+```yaml
+      - uses: atulgote/vulniproof@<full commit hash>  # v0.1.0
+        id: scan
+        with:
+          fail-on: deadline
+          reports: |
+            sarif=vulniproof.sarif
+            markdown=vulniproof.md
+      # Upload only a decided result (0 or 1), also when the policy failed the step above.
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: ${{ !cancelled() && (steps.scan.outputs.exit-code == '0' || steps.scan.outputs.exit-code == '1') }}
+        with:
+          sarif_file: vulniproof.sarif
+          category: vulniproof
+```
+
+| Input | Becomes |
+| --- | --- |
+| `path` | what to scan (space-separated; default `.`) |
+| `fail-on` | `--fail-on` (empty: the project's setting, else `deadline`) |
+| `reports` | one `FORMAT=FILE` per line, each `--report FORMAT=FILE` (empty: Markdown in the job log) |
+| `args` | any other `scan` options, for example `--no-ai --nvd` |
+
+The output `exit-code` is the command's exit code. The Action runs the code of the commit you pin, with
+dependencies installed from that commit's hash-pinned `requirements-runtime.txt`, on the runner's Python (3.11
+or newer; add `actions/setup-python` before it if needed). Pin the full commit hash, not a tag. The job needs
+the same permissions as the recipe above.
 
 ### Any other CI
 
