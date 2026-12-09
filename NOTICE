@@ -9,6 +9,14 @@ responses under tests/data, which keep their sources' terms):
 - OSV (https://osv.dev): vulnerability records. Each record keeps the licence of its upstream database
   (for example the GitHub Advisory Database and the PyPA Advisory Database, CC-BY 4.0; OpenSSF
   malicious-packages, Apache-2.0; CVE records converted by OSV.dev, CC-BY 4.0).
+- CVE records come from the CVE List of the CVE Program (https://www.cve.org), used under the CVE Program
+  Terms of Use (https://www.cve.org/Legal/TermsOfUse). Copyright © 1999-2026, The MITRE Corporation.
+  CVE is a trademark and the CVE logo is a registered trademark of The MITRE Corporation.
+  Licence, as stated there: "CVE Usage: MITRE hereby grants you a perpetual, worldwide, non-exclusive,
+  no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly
+  display, publicly perform, sublicense, and distribute Common Vulnerabilities and Exposures (CVE™). Any
+  copy you make for such purposes is authorized provided that you reproduce MITRE's copyright designation and
+  this license in any such copy."
 - Optional: the NVD API of the National Institute of Standards and Technology (https://nvd.nist.gov), only
   with --nvd, nvd = true or an NVD_API_KEY. This product uses the NVD API but is not endorsed or certified by
   the NVD.

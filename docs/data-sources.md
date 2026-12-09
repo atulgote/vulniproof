@@ -24,11 +24,13 @@ records:
 | `PYSEC-` | [PyPA Advisory Database](https://github.com/pypa/advisory-database) | CC BY 4.0 |
 | `GHSA-` | [GitHub Advisory Database](https://github.com/github/advisory-database) | CC BY 4.0 |
 | `MAL-` | [OpenSSF malicious-packages](https://github.com/ossf/malicious-packages) | Apache-2.0 (the repository's licence; no separate data licence stated) |
-| `CVE-` | OSV's own conversion of NVD / CVE List records ([source](https://github.com/google/osv.dev/blob/master/vulnfeeds/DATA_LICENSE.md)) | CC BY 4.0 (checked 2026-12-09). OSV's licence file adds that the NVD part is U.S. public domain and the CVE List part is subject to the [CVE Program Terms of Use](https://www.cve.org/Legal/TermsOfUse) (that page needs a browser; read by the maintainer) |
+| `CVE-` | OSV's own conversion of NVD / CVE List records ([source](https://github.com/google/osv.dev/blob/master/vulnfeeds/DATA_LICENSE.md)) | CC BY 4.0 (checked 2026-12-09). OSV's licence file adds that the NVD part is U.S. public domain and the CVE List part is subject to the [CVE Program Terms of Use](https://www.cve.org/Legal/TermsOfUse) (checked 2026-12-10 from the site's source, [CVEProject/cve-website](https://github.com/CVEProject/cve-website/blob/dev/src/views/Legal/TermsOfUse.vue)): MITRE grants a free licence to copy and share CVE records, provided copies keep MITRE's copyright designation and the licence; both are in `NOTICE` |
 
 CC BY 4.0 asks anyone who shares the material to credit the source and link to it. vulniproof shows advisory
 text (a summary, fixed versions) in its reports. Every finding keeps its record id and a link to the record, and
 the report lists the sources it used. **If you publish a report, keep those ids, links and the source line.**
+Text from `CVE-` records is also covered by the CVE Program Terms of Use: if you share copies of it outside a
+report, keep MITRE's copyright line and licence with them (both are quoted in `NOTICE`).
 
 ## NVD (optional, off by default)
 
@@ -43,8 +45,8 @@ With `--nvd`, `nvd = true` or the user's own `NVD_API_KEY`, vulniproof asks the
   `nvdNotice`, CycloneDX `vulniproof:nvd-notice`): "This product uses the NVD API but is not endorsed or
   certified by the NVD." Values from NVD are marked "(NVD)" / `severity_source: "nvd"`.
 - **Terms page:** <https://nvd.nist.gov/developers/terms-of-use> needs a browser (it did not render for an
-  automated reader on 2026-12-08 or 2026-12-09). The notice wording is the one NVD asks API users to show
-  (design decision PK-12); **the maintainer reads the page before the release (R8).**
+  automated reader). **Read by the maintainer in a browser on 2026-12-10:** it asks only for the notice above and
+  the NIST credit below, both already shown (R8). If vulniproof gets its own website, the notice goes there too.
 - **NIST:** NIST's [licensing statement](https://www.nist.gov/open/license) (read 2026-12-09) says works by NIST
   employees "generally are not subject to copyright protection within the United States" and asks users to
   "explicitly acknowledge the National Institute of Standards and Technology as the source of the data". The

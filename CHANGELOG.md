@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- NOTICE and docs/data-sources.md: CVE Program Terms of Use for `CVE-` records (MITRE's copyright line and
+  licence, as the terms ask for copies).
+- docs/data-sources.md: NVD API terms page read by the maintainer (2026-12-10); the notice and the NIST credit
+  already shown are all it asks for.
+
 ## 0.1.0rc1 (release candidate; date set when the maintainer tags it)
 
 Everything since 0.1.0a2. The planned 0.1.0a3 was not released on its own; its changes are here.
