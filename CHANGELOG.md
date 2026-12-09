@@ -8,6 +8,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 Everything since 0.1.0a2. The planned 0.1.0a3 was not released on its own; its changes are here.
 
 Package metadata: development status is now **Beta** (was Pre-Alpha; maintainer decision 2026-12-09).
+Data-source terms: OSV's converted `CVE-` records are CC BY 4.0 (docs/data-sources.md, NOTICE); the `Data:` line names NIST for NVD values.
 
 ### A1: AI-written requirement files
 
