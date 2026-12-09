@@ -25,6 +25,31 @@ FAIL_ON = ["deadline", "none", "malicious", "kev", "critical", "high", "medium",
 RENDER = {"markdown": markdown.render, "json": jsonout.render, "sarif": sarif.render, "cyclonedx": cyclonedx.render}
 
 
+def _report_arg(value: str) -> tuple[str, str]:
+    fmt, sep, path = value.partition("=")
+    fmt = fmt.strip().lower()
+    if not sep or fmt not in RENDER or not path.strip():
+        raise argparse.ArgumentTypeError(
+            f"expected FORMAT=FILE with FORMAT one of {', '.join(sorted(RENDER))} (FILE '-' = the terminal), "
+            f"got {value!r}"
+        )
+    return fmt, path.strip()
+
+
+def _reports(args: argparse.Namespace, parser: argparse.ArgumentParser) -> list[tuple[str, str | None]]:
+    """Every report this run writes: --format / --output (the default: Markdown to the terminal) plus each
+    --report. All are rendered from the same result, so they can never disagree."""
+    out: list[tuple[str, str | None]] = [(f, None if p == "-" else p) for f, p in args.report]
+    if not out or args.format or args.output:
+        out.insert(0, (args.format or "markdown", args.output))
+    files = [os.path.normcase(os.path.abspath(p)) for _, p in out if p]
+    if len(files) != len(set(files)):
+        parser.error("two reports would write the same file")
+    if sum(p is None for _, p in out) > 1:
+        parser.error("only one report can go to the terminal")
+    return out
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vulniproof",
@@ -38,8 +63,17 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--exclude", action="append", default=[], metavar="PATH", help="skip PATH (repeatable)")
 
     def common(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--format", choices=sorted(RENDER), default="markdown", help="report format (default: markdown)")
+        p.add_argument("--format", choices=sorted(RENDER), default=None, help="report format (default: markdown)")
         output(p)
+        p.add_argument(
+            "--report",
+            action="append",
+            default=[],
+            type=_report_arg,
+            metavar="FORMAT=FILE",
+            help="also write the same result as FORMAT to FILE, from this one run (repeatable; FILE '-' = the "
+            f"terminal; FORMAT one of {', '.join(sorted(RENDER))}). With only --report options nothing else is printed",
+        )
         p.add_argument(
             "--fail-on",
             choices=FAIL_ON,
@@ -158,6 +192,7 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         for err in result.errors:
             print(f"vulniproof: error: {err}", file=sys.stderr)
         return EXIT_ERROR if result.errors else EXIT_OK
+    reports = _reports(args, parser)  # usage errors before any look-up
     fail_on = args.fail_on or cfg.policy.fail_on
     ai_files = args.command == "scan" and cfg.ai.file_checks and not args.no_ai
     if args.command == "scan":
@@ -195,7 +230,8 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         decisions=known,
         decisions_file=DECISIONS_FILE if os.path.isfile(decisions_path) else None,
     )
-    _write(RENDER[args.format](result), args.output)
+    for fmt, path in reports:
+        _write(RENDER[fmt](result), path)
     for err in result.errors:
         print(f"vulniproof: error: {err}", file=sys.stderr)
     for src in result.sources:

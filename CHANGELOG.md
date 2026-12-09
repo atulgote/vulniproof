@@ -9,6 +9,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   licence, as the terms ask for copies).
 - docs/data-sources.md: NVD API terms page read by the maintainer (2026-12-10); the notice and the NIST credit
   already shown are all it asks for.
+- `scan` / `check`: `--report FORMAT=FILE` (repeatable) writes several formats from one run, all from the same
+  result; `FILE` `-` is the terminal. `--format` / `-o` unchanged.
+- Optional GitHub Action (`action.yml`): a thin wrapper that runs `vulniproof scan` from the pinned commit with
+  hash-pinned dependencies and exits with its exit code. Never required: the command line does everything
+  (guide: "The optional GitHub Action"). CI checks on Linux, Windows and macOS that the Action and the command
+  line give the same reports.
 
 ## 0.1.0rc1 (release candidate; date set when the maintainer tags it)
 

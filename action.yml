@@ -1,0 +1,92 @@
+# Optional GitHub Action: a thin wrapper around the vulniproof command line. It has no feature of its own;
+# everything it does is `vulniproof scan` with the inputs below as command-line options, and it exits with the
+# command's exit code (0 nothing breaks the policy, 1 findings break it, 2 nothing was decided). The same scan
+# works on any CI or laptop without this Action: see docs/guide.md, "CI".
+#
+# It runs the code of the commit you pin (`uses: atulgote/vulniproof@<commit sha>`), with dependencies
+# installed from the hash-pinned requirements-runtime.txt of that commit. Nothing is downloaded unpinned.
+name: vulniproof
+description: Scan a Python project's dependencies, AI/ML code and model files with the vulniproof command line.
+author: Atul Gote
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: What to scan, as for `vulniproof scan` (space-separated paths; default the repository root).
+    required: false
+    default: "."
+  fail-on:
+    description: >-
+      `--fail-on`: deadline, none, malicious, kev, critical, high, medium, low or any. Empty = the project's
+      [tool.vulniproof.policy] fail_on, else deadline.
+    required: false
+    default: ""
+  reports:
+    description: >-
+      One FORMAT=FILE per line, each passed as `--report FORMAT=FILE` (formats: markdown, json, sarif,
+      cyclonedx). Empty = the Markdown report in the job log.
+    required: false
+    default: ""
+  args:
+    description: Other `vulniproof scan` options, space-separated (for example `--no-ai --nvd --exclude docs`).
+    required: false
+    default: ""
+
+outputs:
+  exit-code:
+    description: The command's exit code (0, 1 or 2). Upload a SARIF report only on 0 or 1.
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install vulniproof from this commit (hash-pinned dependencies)
+      id: install
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        boot=python3; [ "$RUNNER_OS" = "Windows" ] && boot=python
+        "$boot" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || {
+          echo "::error::vulniproof needs Python 3.11 or newer on the runner (add actions/setup-python before it)"
+          exit 2
+        }
+        venv="$RUNNER_TEMP/vulniproof-action"
+        bin=bin; [ "$RUNNER_OS" = "Windows" ] && bin=Scripts
+        "$boot" -m venv "$venv"
+        py="$venv/$bin/python"
+        "$py" -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps \
+          -r "$ACTION_PATH/requirements-runtime.txt"
+        # The package itself: this commit's source, put on the path of this environment only.
+        site=$("$py" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+        printf '%s\n' "$ACTION_PATH/src" > "$site/vulniproof-action.pth"
+        "$py" -I -m vulniproof --version
+        echo "python=$py" >> "$GITHUB_OUTPUT"
+
+    - name: vulniproof scan
+      id: scan
+      shell: bash
+      env:
+        PY: ${{ steps.install.outputs.python }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_REPORTS: ${{ inputs.reports }}
+        INPUT_ARGS: ${{ inputs.args }}
+      run: |
+        set +e  # keep the exit code: it is this step's output and its result
+        args=(scan)
+        read -r -a part <<< "$INPUT_PATH"; args+=("${part[@]}")
+        [ -n "$INPUT_FAIL_ON" ] && args+=(--fail-on "$INPUT_FAIL_ON")
+        while IFS= read -r line; do
+          line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
+          [ -n "$line" ] && args+=(--report "$line")
+        done <<< "$INPUT_REPORTS"
+        read -r -a part <<< "$INPUT_ARGS"; args+=("${part[@]}")
+        # -I: the scanned repository's files can never be imported in place of vulniproof's own code.
+        "$PY" -I -m vulniproof "${args[@]}"
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit "$code"
