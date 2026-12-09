@@ -24,11 +24,13 @@ records:
 | `PYSEC-` | [PyPA Advisory Database](https://github.com/pypa/advisory-database) | CC BY 4.0 |
 | `GHSA-` | [GitHub Advisory Database](https://github.com/github/advisory-database) | CC BY 4.0 |
 | `MAL-` | [OpenSSF malicious-packages](https://github.com/ossf/malicious-packages) | Apache-2.0 (the repository's licence; no separate data licence stated) |
-| `CVE-` | OSV's own conversion of NVD / CVE List records ([source](https://github.com/google/osv.dev/blob/master/vulnfeeds/DATA_LICENSE.md)) | CC BY 4.0 (checked 2026-12-09). OSV's licence file adds that the NVD part is U.S. public domain and the CVE List part is subject to the [CVE Program Terms of Use](https://www.cve.org/Legal/TermsOfUse) (that page needs a browser; read by the maintainer) |
+| `CVE-` | OSV's own conversion of NVD / CVE List records ([source](https://github.com/google/osv.dev/blob/master/vulnfeeds/DATA_LICENSE.md)) | CC BY 4.0 (checked 2026-12-09). OSV's licence file adds that the NVD part is U.S. public domain and the CVE List part is subject to the [CVE Program Terms of Use](https://www.cve.org/Legal/TermsOfUse) (checked 2026-12-10 from the site's source, [CVEProject/cve-website](https://github.com/CVEProject/cve-website/blob/dev/src/views/Legal/TermsOfUse.vue)): MITRE grants a free licence to copy and share CVE records, provided copies keep MITRE's copyright designation and the licence; both are in `NOTICE` |
 
 CC BY 4.0 asks anyone who shares the material to credit the source and link to it. vulniproof shows advisory
 text (a summary, fixed versions) in its reports. Every finding keeps its record id and a link to the record, and
 the report lists the sources it used. **If you publish a report, keep those ids, links and the source line.**
+Text from `CVE-` records is also covered by the CVE Program Terms of Use: if you share copies of it outside a
+report, keep MITRE's copyright line and licence with them (both are quoted in `NOTICE`).
 
 ## NVD (optional, off by default)
 
