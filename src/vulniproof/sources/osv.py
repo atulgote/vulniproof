@@ -21,15 +21,16 @@ Key = tuple[str, str, str]
 def lookup(components: list[Component], http: HttpClient) -> tuple[dict[Key, list[str]], dict[str, Any]]:
     """Returns (component key -> advisory ids, advisory id -> full OSV record)."""
     keys = sorted({(c.ecosystem, c.name, c.version) for c in components})
-    hits: dict[Key, list[str]] = {}
-    for start in range(0, len(keys), BATCH):
-        chunk = keys[start : start + BATCH]
-        queries = [{"package": {"ecosystem": e, "name": n}, "version": v} for e, n, v in chunk]
+    asks = [(key, version) for key in keys for version in query_versions(key)]
+    found: dict[Key, set[str]] = {}
+    for start in range(0, len(asks), BATCH):
+        chunk = asks[start : start + BATCH]
+        queries = [{"package": {"ecosystem": e, "name": n}, "version": v} for (e, n, _), v in chunk]
         res = http.post_json(QUERYBATCH, {"queries": queries})
         results = res.get("results", [])
         if len(results) != len(chunk):
             raise ValueError(f"OSV returned {len(results)} results for {len(chunk)} queries")
-        for key, query, result in zip(chunk, queries, results, strict=True):
+        for (key, _), query, result in zip(chunk, queries, results, strict=True):
             ids = [v["id"] for v in result.get("vulns", [])]
             token = result.get("next_page_token")
             while token:  # a package with very many advisories is paged
@@ -37,11 +38,23 @@ def lookup(components: list[Component], http: HttpClient) -> tuple[dict[Key, lis
                 ids += [v["id"] for v in page.get("vulns", [])]
                 token = page.get("next_page_token")
             if ids:
-                hits[key] = sorted(set(ids))
+                found.setdefault(key, set()).update(ids)
+    hits = {key: sorted(ids) for key, ids in found.items()}
     ids = sorted({i for v in hits.values() for i in v})
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         details = dict(zip(ids, pool.map(lambda i: http.get_json(VULN.format(i)), ids), strict=True))
     return hits, details
+
+
+def query_versions(key: Key) -> list[str]:
+    """The versions to ask OSV about for one component. A PyPI version with a local label (PEP 440, such as
+    torch 2.6.0+cpu) is a build of the public release 2.6.0, but OSV matches an advisory that lists exact
+    versions only against the public string; so the public version is asked as well and both answers count."""
+    ecosystem, _, version = key
+    public = version.split("+", 1)[0]
+    if ecosystem == "PyPI" and public and public != version:
+        return [version, public]
+    return [version]
 
 
 def malicious_everywhere(name: str, http: HttpClient, ecosystem: str = "PyPI") -> list[dict[str, Any]]:

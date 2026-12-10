@@ -5,6 +5,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- OSV: a PyPI version with a local label (PEP 440, such as `torch 2.6.0+cpu`) is also asked under its public
+  version (`2.6.0`), and both answers count. OSV matched advisories that list exact versions only against the
+  public string, so such builds missed them (found in a real scan: 3 torch advisories).
 - NOTICE and docs/data-sources.md: CVE Program Terms of Use for `CVE-` records (MITRE's copyright line and
   licence, as the terms ask for copies).
 - docs/data-sources.md: NVD API terms page read by the maintainer (2026-12-10); the notice and the NIST credit
