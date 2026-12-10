@@ -414,7 +414,7 @@ class Wrapped:
     def __call__(self, method: str, url: str, body: bytes | None, timeout: float) -> tuple[int, bytes]:
         if url.startswith("https://pypi.org/pypi/") or url.startswith("https://endoflife.date/"):
             self.calls.append(url)
-            if "endoflife.date" in url:
+            if url.startswith("https://endoflife.date/"):
                 return 200, json.dumps(eol_v1(self.eol, latest="3.12.9")).encode()
             return 200, json.dumps(rel(("99.0.0", self.recent))).encode()
         return self.recorded(method, url, body, timeout)
@@ -472,7 +472,7 @@ def test_cli_horizon_end_to_end(project: Path, tmp_path: Path) -> None:
     code_plain, plain, _ = cli_scan(project, tmp_path)
     code, res, web = cli_scan(project, tmp_path, "--horizon")
     assert plain is not None and res is not None and code == code_plain
-    pypi = [c for c in web.calls if "pypi.org" in c]
+    pypi = [c for c in web.calls if c.startswith("https://pypi.org/")]
     assert len(pypi) == len(set(pypi)) == len({x.package for x in res.findings if x.ecosystem == "PyPI"})
     assert all(x.horizon is not None and x.horizon.status == "STALE" for x in res.findings if x.ecosystem == "PyPI")
     assert [(r.location, r.version, r.status) for r in res.runtimes] == [("env1", "3.12", "supported")]
