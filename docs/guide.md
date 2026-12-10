@@ -154,11 +154,43 @@ Data: OSV (https://osv.dev); ...; EPSS scores by FIRST (https://www.first.org/ep
   30 days. **Fix** is the lowest version without the advisory ("none known" if there is none yet).
   **Version** says "(lowest allowed)" when a range was declared instead of a pin. **Deadline** is the date by
   which the policy expects a fix.
+- **Fix order**: the order to fix the findings in, and why (below).
 - **Checks**: the AI checks (A1, A3-A6). They are not published advisories; only `pickle-runs-code` breaks
   the policy by default.
 - **Not checked**: entries vulniproof could not look up (a direct URL, an unpinned build requirement): you
   decide about them.
 - **Data**: the sources used, which their terms ask to be credited ([data sources](data-sources.md)).
+
+### Fix order
+
+A fix moves one package, but other packages depend on it. Before you change anything, the report shows what
+the change touches (from a virtual environment's installed metadata; nothing goes online for this):
+
+```text
+## Fix order
+
+| # | Where | Packages (in this order) | Worst | KEV | Deadline | Why |
+| 1 | .venv | opentelemetry-api, then chromadb | CRITICAL |  | 2026-06-27 | chromadb needs opentelemetry-api; opentelemetry-api fix blocked by opentelemetry-sdk ==1.45.0 |
+| 2 | .venv | certifi | CRITICAL |  | 2026-11-04 |  |
+
+Dependency notes:
+
+- `opentelemetry-api` 1.45.0: blocked, opentelemetry-sdk 1.45.0 needs ==1.45.0 (fix 1.45.1, 1.45.2)
+- `pillow` 12.3.0: blocked, streamlit 1.65.0 needs <13,>=7.1.0 (fix 13.0.0)
+```
+
+- **Order**: malicious first, then in CISA KEV, then the worst severity, then the earliest deadline.
+- **Packages in one row** need each other (one requires the other directly). Fix them together, or in the
+  order shown (what the others need first) and test after each one.
+- **Blocked**: a package that needs it does not accept the fixed version. Upgrading only the vulnerable
+  package would break that package (or pip refuses it): move both together, or choose a fix inside the limit.
+- **Also at**: the same package is at another version somewhere else in the scan; fixing one place does not
+  fix the other.
+- A **requirement or lock file** has no installed metadata, so its ties are *not known*: scan the virtual
+  environment (`vulniproof scan .venv`) for them.
+
+In JSON each finding has `dependencies` (`required_by` with each limit and whether the fix fits, the packages
+with findings it is tied to, `also_at`, `verdict`), and the result has `fix_order`.
 
 | Exit code | Meaning |
 | --- | --- |

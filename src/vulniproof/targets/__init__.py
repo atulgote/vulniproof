@@ -14,6 +14,8 @@ class Inventory:
     components: list[Component] = field(default_factory=list)
     unchecked: list[Unchecked] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
+    # location -> normalised name -> {"version": str, "requires": [Requires-Dist]}: only targets with installed metadata
+    requires: dict[str, dict[str, dict[str, object]]] = field(default_factory=dict)
 
 
 class TargetError(Exception):

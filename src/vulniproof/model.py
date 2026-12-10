@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 SCHEMA_VERSION = "findings/v1"
 
@@ -73,6 +73,29 @@ class Cvss(BaseModel):
     vector: str
 
 
+class RequiredBy(BaseModel):
+    """An installed package that requires the finding's package (dependency context, architecture §4b)."""
+
+    package: str
+    version: str
+    limit: str = Field(description="its version limit on the finding's package, e.g. '>=1.44.0'; 'any version'")
+    applies: bool = Field(description="False: only with an extra nobody asked for, or not on this platform")
+    fix_fits: bool | None = Field(None, description="does the next fixed version meet the limit; None: no fix known")
+
+
+class Dependencies(BaseModel):
+    """What the finding's package is tied to, so a fix is chosen knowing what it moves (added in 0.1.0)."""
+
+    known: bool = Field(description="False: no installed metadata (requirement / lock file): scan the environment")
+    required_by: list[RequiredBy] = Field(default_factory=list)
+    requires_vulnerable: list[str] = Field(default_factory=list, description="packages with findings it requires")
+    required_by_vulnerable: list[str] = Field(default_factory=list, description="packages with findings needing it")
+    also_at: list[str] = Field(default_factory=list, description="the same package at another version: 'where version'")
+    verdict: list[str] = Field(
+        default_factory=list, description="STANDALONE | BLOCKED BY .. | TIED TO .. | ALSO AT .. | NOT KNOWN .."
+    )
+
+
 class Finding(BaseModel):
     id: str = Field(description="canonical id: CVE first, else GHSA, else the source id")
     aliases: list[str] = Field(default_factory=list)
@@ -104,6 +127,7 @@ class Finding(BaseModel):
         description="remove-now | overdue | due | excepted | exception-expired | no-deadline | no-date",
     )
     exception: str | None = Field(None, description="the matching exception: owner, reason, expiry")
+    dependencies: Dependencies | None = Field(None, description="dependency context (architecture §4b)")
 
     @property
     def key(self) -> str:
@@ -173,6 +197,20 @@ class Decision(BaseModel):
     note: str = ""
 
 
+class FixStep(BaseModel):
+    """One step of the fix order: a package, or packages that need each other, in one place (added in 0.1.0)."""
+
+    order: int
+    location: str
+    packages: list[str] = Field(description="fix in this order: what the others need comes first")
+    severity: Severity
+    kev: bool = False
+    malicious: bool = False
+    deadline: str | None = None
+    known: bool = Field(True, description="False: no installed metadata, so ties between packages are not known")
+    why: list[str] = Field(default_factory=list, description="which package needs which; fixes a limit blocks")
+
+
 class ScanResult(BaseModel):
     schema_version: str = SCHEMA_VERSION
     tool: str = "vulniproof"
@@ -187,6 +225,10 @@ class ScanResult(BaseModel):
     errors: list[str] = Field(default_factory=list)
     policy: PolicyResult | None = None
     issues: list[Issue] = Field(default_factory=list, description="results of the A1-A7 checks")
+    fix_order: list[FixStep] = Field(default_factory=list, description="the order to fix findings in (§4b)")
+    # location -> package -> {"version", "requires"}: installed metadata of venv targets, for the dependency context.
+    # Private: neither in the JSON nor in the schema.
+    _graph: dict[str, dict[str, dict[str, object]]] = PrivateAttr(default_factory=dict)
 
     def counts(self) -> dict[str, int]:
         out = {s.value: 0 for s in Severity}

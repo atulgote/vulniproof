@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- Dependency context and fix order in every scan (offline, by default). Each finding gets `dependencies`: the
+  installed packages that require it, with their version limit and whether the fixed version meets it
+  (`BLOCKED BY` when it does not), the other findings it is tied to, and the same package at another version
+  elsewhere. The result gets `fix_order`: findings that need each other are one step, what the others need
+  first; steps ordered malicious, KEV, severity, deadline. The Markdown report adds "Fix order" and
+  "Dependency notes". Facts come from a virtual environment's `Requires-Dist`; requirement and lock files say
+  `known: false`. Schema `findings/v1`: fields added only. Nothing changes a severity, deadline or policy
+  result. (Found in a real scan: `pillow` 13.0.0 is refused by `streamlit` `<13`.)
 - OSV: a PyPI version with a local label (PEP 440, such as `torch 2.6.0+cpu`) is also asked under its public
   version (`2.6.0`), and both answers count. OSV matched advisories that list exact versions only against the
   public string, so such builds missed them (found in a real scan: 3 torch advisories).

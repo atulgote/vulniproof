@@ -67,6 +67,60 @@
       "title": "Cvss",
       "type": "object"
     },
+    "Dependencies": {
+      "description": "What the finding's package is tied to, so a fix is chosen knowing what it moves (added in 0.1.0).",
+      "properties": {
+        "also_at": {
+          "description": "the same package at another version: 'where version'",
+          "items": {
+            "type": "string"
+          },
+          "title": "Also At",
+          "type": "array"
+        },
+        "known": {
+          "description": "False: no installed metadata (requirement / lock file): scan the environment",
+          "title": "Known",
+          "type": "boolean"
+        },
+        "required_by": {
+          "items": {
+            "$ref": "#/$defs/RequiredBy"
+          },
+          "title": "Required By",
+          "type": "array"
+        },
+        "required_by_vulnerable": {
+          "description": "packages with findings needing it",
+          "items": {
+            "type": "string"
+          },
+          "title": "Required By Vulnerable",
+          "type": "array"
+        },
+        "requires_vulnerable": {
+          "description": "packages with findings it requires",
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires Vulnerable",
+          "type": "array"
+        },
+        "verdict": {
+          "description": "STANDALONE | BLOCKED BY .. | TIED TO .. | ALSO AT .. | NOT KNOWN ..",
+          "items": {
+            "type": "string"
+          },
+          "title": "Verdict",
+          "type": "array"
+        }
+      },
+      "required": [
+        "known"
+      ],
+      "title": "Dependencies",
+      "type": "object"
+    },
     "Finding": {
       "properties": {
         "aliases": {
@@ -121,6 +175,18 @@
           "default": null,
           "description": "date a decision is due; None: no deadline for this class",
           "title": "Deadline"
+        },
+        "dependencies": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dependencies"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "dependency context (architecture §4b)"
         },
         "ecosystem": {
           "default": "PyPI",
@@ -305,6 +371,74 @@
       "title": "Finding",
       "type": "object"
     },
+    "FixStep": {
+      "description": "One step of the fix order: a package, or packages that need each other, in one place (added in 0.1.0).",
+      "properties": {
+        "deadline": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deadline"
+        },
+        "kev": {
+          "default": false,
+          "title": "Kev",
+          "type": "boolean"
+        },
+        "known": {
+          "default": true,
+          "description": "False: no installed metadata, so ties between packages are not known",
+          "title": "Known",
+          "type": "boolean"
+        },
+        "location": {
+          "title": "Location",
+          "type": "string"
+        },
+        "malicious": {
+          "default": false,
+          "title": "Malicious",
+          "type": "boolean"
+        },
+        "order": {
+          "title": "Order",
+          "type": "integer"
+        },
+        "packages": {
+          "description": "fix in this order: what the others need comes first",
+          "items": {
+            "type": "string"
+          },
+          "title": "Packages",
+          "type": "array"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "why": {
+          "description": "which package needs which; fixes a limit blocks",
+          "items": {
+            "type": "string"
+          },
+          "title": "Why",
+          "type": "array"
+        }
+      },
+      "required": [
+        "order",
+        "location",
+        "packages",
+        "severity"
+      ],
+      "title": "FixStep",
+      "type": "object"
+    },
     "Issue": {
       "description": "A result of a check (A1-A7) that is not a published advisory: a look-alike name, a model file that runs\ncode, an unpinned model, a committed .env file ... It breaks the policy only when [tool.vulniproof.ai]\nfail_on names its code (default: pickle-runs-code).",
       "properties": {
@@ -423,6 +557,50 @@
         "breaks"
       ],
       "title": "PolicyResult",
+      "type": "object"
+    },
+    "RequiredBy": {
+      "description": "An installed package that requires the finding's package (dependency context, architecture §4b).",
+      "properties": {
+        "applies": {
+          "description": "False: only with an extra nobody asked for, or not on this platform",
+          "title": "Applies",
+          "type": "boolean"
+        },
+        "fix_fits": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "does the next fixed version meet the limit; None: no fix known",
+          "title": "Fix Fits"
+        },
+        "limit": {
+          "description": "its version limit on the finding's package, e.g. '>=1.44.0'; 'any version'",
+          "title": "Limit",
+          "type": "string"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "version",
+        "limit",
+        "applies"
+      ],
+      "title": "RequiredBy",
       "type": "object"
     },
     "Severity": {
@@ -566,6 +744,14 @@
         "$ref": "#/$defs/Finding"
       },
       "title": "Findings",
+      "type": "array"
+    },
+    "fix_order": {
+      "description": "the order to fix findings in (§4b)",
+      "items": {
+        "$ref": "#/$defs/FixStep"
+      },
+      "title": "Fix Order",
       "type": "array"
     },
     "generated_at": {

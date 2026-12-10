@@ -51,6 +51,7 @@ def collect(paths: list[str], exclude: list[str] | None = None, *, ai: bool = Fa
             else:
                 info.components = len(inv.components)
                 result.components += inv.components
+                result._graph.update(inv.requires)
                 result.unchecked += inv.unchecked
                 if ai:
                     result.issues += inv.issues

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from packaging.version import InvalidVersion, Version
+
 from vulniproof.model import Finding, ScanResult, Severity
 from vulniproof.sources import epss, kev, nvd, osv, pypi
 
@@ -29,6 +31,56 @@ def _deadline(f: Finding) -> str:
         "no-date": "no date known",
     }.get(f.policy, "")
     return text
+
+
+def _vkey(v: str) -> tuple[int, Version | str]:
+    try:
+        return (0, Version(v))
+    except InvalidVersion:
+        return (1, v)
+
+
+def _fix_order(result: ScanResult) -> list[str]:
+    """The order to fix in, from the dependency context (architecture §4b)."""
+    if not result.fix_order:
+        return []
+    lines = [
+        "## Fix order",
+        "",
+        "Fix in this order. Packages in one step need each other: fix them together, or in the order shown (what "
+        "the others need first) and test after each. *Blocked*: a package that needs it does not accept the fixed "
+        "version, so move both together. Ties are read from installed metadata; a requirement or lock "
+        "file shows *not known* (scan the virtual environment for them).",
+        "",
+        "| # | Where | Packages (in this order) | Worst | KEV | Deadline | Why |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for s in result.fix_order:
+        sev = "MALICIOUS" if s.malicious else s.severity.value
+        why = "; ".join(s.why) if s.why else ("" if s.known else "ties not known")
+        lines.append(
+            f"| {s.order} | {_cell(s.location)} | {_cell(', then '.join(s.packages))} | {sev} "
+            f"| {'yes' if s.kev else ''} | {_cell(s.deadline or '')} | {_cell(why)} |"
+        )
+    blocked: dict[tuple[str, str, str], set[str]] = {}
+    also: set[str] = set()
+    for f in result.findings:
+        if not f.dependencies:
+            continue
+        for r in f.dependencies.required_by:
+            if r.applies and r.fix_fits is False and f.next_fix:
+                who = f"{r.package} {r.version} needs {r.limit}"
+                blocked.setdefault((f.package, f.version, who), set()).add(f.next_fix)
+        if f.dependencies.also_at:
+            also.add(f"- `{_cell(f.package)}` {_cell(f.version)}: also at {_cell('; '.join(f.dependencies.also_at))}")
+    notes = sorted(
+        f"- `{_cell(pkg)}` {_cell(ver)}: blocked, {_cell(who)} (fix {_cell(', '.join(sorted(fixes, key=_vkey)))})"
+        for (pkg, ver, who), fixes in blocked.items()
+    ) + sorted(also)
+    if notes:
+        lines += ["", "Dependency notes:", "", *notes]
+    lines.append("")
+    return lines
 
 
 def render(result: ScanResult) -> str:
@@ -86,6 +138,7 @@ def render(result: ScanResult) -> str:
                 f"| {_cell(fix)} | {_cell(_deadline(f))} | {_cell(', '.join(f.locations))} |"
             )
         lines.append("")
+        lines += _fix_order(result)
     elif result.errors:
         lines += ["No findings to show, but this is **not** a clean result: see Errors.", ""]
     else:
