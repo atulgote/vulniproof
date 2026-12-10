@@ -249,6 +249,18 @@
           "title": "Fixed Versions",
           "type": "array"
         },
+        "horizon": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Horizon"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "support horizon of its release line (§4c, --horizon)"
+        },
         "id": {
           "description": "canonical id: CVE first, else GHSA, else the source id",
           "title": "Id",
@@ -386,6 +398,14 @@
           "default": null,
           "title": "Deadline"
         },
+        "groups": {
+          "description": "matrix groups the step's packages belong to (§4c)",
+          "items": {
+            "type": "string"
+          },
+          "title": "Groups",
+          "type": "array"
+        },
         "kev": {
           "default": false,
           "title": "Kev",
@@ -437,6 +457,50 @@
         "severity"
       ],
       "title": "FixStep",
+      "type": "object"
+    },
+    "Horizon": {
+      "description": "Support horizon of the release line the finding's package is on (architecture §4c; `--horizon`, added in 0.1.0).\n\nThe line is the major version, or 0.<minor> for 0.x. CURRENT: our line is the newest. WATCH: a newer line exists and\nours had a release in the last 180 days. STALE: no release on our line for 180+ days while a newer line exists - the\nnext fix can only come from a line move. UNKNOWN: the look-up failed (see `note`).",
+      "properties": {
+        "line": {
+          "default": "",
+          "title": "Line",
+          "type": "string"
+        },
+        "line_last": {
+          "default": "",
+          "description": "newest release on that line, 'version (date)'",
+          "title": "Line Last",
+          "type": "string"
+        },
+        "newer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "newest release, when it is on a newer line",
+          "title": "Newer"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "status": {
+          "description": "CURRENT | WATCH | STALE | UNKNOWN",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "Horizon",
       "type": "object"
     },
     "Issue": {
@@ -507,6 +571,107 @@
         "message"
       ],
       "title": "Issue",
+      "type": "object"
+    },
+    "MatrixGroup": {
+      "properties": {
+        "locations": {
+          "description": "where the group applies; empty: everywhere",
+          "items": {
+            "type": "string"
+          },
+          "title": "Locations",
+          "type": "array"
+        },
+        "packages": {
+          "description": "packages that move together (PEP 503 normalised)",
+          "items": {
+            "type": "string"
+          },
+          "title": "Packages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "packages"
+      ],
+      "title": "MatrixGroup",
+      "type": "object"
+    },
+    "MatrixInfo": {
+      "description": "The compatibility matrix in force (`vulniproof-matrix.toml`, architecture §4c, added in 0.1.0): finished before\nany fix runs. `ready` False: the fix order is not a plan to act on until the owner finishes or reviews it.",
+      "properties": {
+        "days_to_review": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Days To Review"
+        },
+        "finalized": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finalized"
+        },
+        "groups": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MatrixGroup"
+          },
+          "title": "Groups",
+          "type": "object"
+        },
+        "not_ready": {
+          "description": "why it is not ready",
+          "items": {
+            "type": "string"
+          },
+          "title": "Not Ready",
+          "type": "array"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "review_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review By"
+        },
+        "sha256": {
+          "description": "content hash, line endings normalised: a fix plan names the matrix it used",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "ready"
+      ],
+      "title": "MatrixInfo",
       "type": "object"
     },
     "PolicyResult": {
@@ -601,6 +766,94 @@
         "applies"
       ],
       "title": "RequiredBy",
+      "type": "object"
+    },
+    "Runtime": {
+      "description": "End of life of a scanned environment's runtime (endoflife.date; `--horizon`, added in 0.1.0).",
+      "properties": {
+        "eol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "end of security fixes",
+          "title": "Eol"
+        },
+        "latest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latest"
+        },
+        "location": {
+          "title": "Location",
+          "type": "string"
+        },
+        "name": {
+          "description": "python",
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "plan_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "eol minus 90 days: the move is tested and released by then",
+          "title": "Plan By"
+        },
+        "status": {
+          "description": "supported | DUE (past plan_by) | EOL | UNKNOWN",
+          "title": "Status",
+          "type": "string"
+        },
+        "support": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "end of active support",
+          "title": "Support"
+        },
+        "version": {
+          "description": "the release cycle, e.g. 3.11",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "location",
+        "status"
+      ],
+      "title": "Runtime",
       "type": "object"
     },
     "Severity": {
@@ -766,6 +1019,18 @@
       "title": "Issues",
       "type": "array"
     },
+    "matrix": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MatrixInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the compatibility matrix in force (§4c)"
+    },
     "policy": {
       "anyOf": [
         {
@@ -781,6 +1046,14 @@
       "description": "what was scanned, as given on the command line",
       "title": "Root",
       "type": "string"
+    },
+    "runtimes": {
+      "description": "runtime end of life (§4c, --horizon)",
+      "items": {
+        "$ref": "#/$defs/Runtime"
+      },
+      "title": "Runtimes",
+      "type": "array"
     },
     "schema_version": {
       "default": "findings/v1",

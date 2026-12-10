@@ -6,10 +6,11 @@ import re
 
 from packaging.version import InvalidVersion, Version
 
-from vulniproof.model import Finding, ScanResult, Severity
+from vulniproof.model import Finding, Horizon, ScanResult, Severity
 from vulniproof.sources import epss, kev, nvd, osv, pypi
 
 CREDIT = {m.NAME: m.ATTRIBUTION for m in (osv, kev, epss, nvd, pypi)}
+CREDIT["horizon"] = "Release dates from PyPI; runtime end of life from endoflife.date (MIT)"
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -58,6 +59,8 @@ def _fix_order(result: ScanResult) -> list[str]:
     for s in result.fix_order:
         sev = "MALICIOUS" if s.malicious else s.severity.value
         why = "; ".join(s.why) if s.why else ("" if s.known else "ties not known")
+        if s.groups:
+            why = f"matrix group {', '.join(s.groups)}" + (f"; {why}" if why else "")
         lines.append(
             f"| {s.order} | {_cell(s.location)} | {_cell(', then '.join(s.packages))} | {sev} "
             f"| {'yes' if s.kev else ''} | {_cell(s.deadline or '')} | {_cell(why)} |"
@@ -80,6 +83,65 @@ def _fix_order(result: ScanResult) -> list[str]:
     if notes:
         lines += ["", "Dependency notes:", "", *notes]
     lines.append("")
+    return lines
+
+
+def _matrix(result: ScanResult) -> list[str]:
+    """The compatibility matrix in force (architecture §4c): finished before any fix runs."""
+    m = result.matrix
+    if m is None:
+        return []
+    when = f"review by {m.review_by}" + (f" ({m.days_to_review} days left)" if m.days_to_review is not None else "")
+    lines = [
+        "## Matrix in force: " + ("ready" if m.ready else "**NOT READY**"),
+        "",
+        f"`{_cell(m.path)}`, sha256 `{m.sha256[:16]}`, finalized {m.finalized or 'no'}, {when}, "
+        f"{len(m.groups)} group(s)",
+        "",
+    ]
+    if not m.ready:
+        lines += [f"- {_cell(r)}" for r in m.not_ready]
+        lines += ["", "The fix order below is **not a plan to act on** until the matrix is finished or reviewed.", ""]
+    return lines
+
+
+def _horizon(result: ScanResult) -> list[str]:
+    """Support horizon (architecture §4c, --horizon): release line of each finding's package, runtime end of life."""
+    seen: dict[tuple[str, str], Horizon] = {}
+    for f in result.findings:
+        if f.horizon is not None:
+            seen.setdefault((f.package, f.version), f.horizon)
+    if not seen and not result.runtimes:
+        return []
+    lines = [
+        "## Support horizon",
+        "",
+        "STALE: the package's release line has had no release for 180+ days while a newer line exists, so its next "
+        "fix can only come from a line move: plan that move, do not patch inside the line. WATCH: a newer line exists. "
+        "A runtime past plan_by (end of life minus 90 days) is DUE.",
+        "",
+    ]
+    if seen:
+        lines += [
+            "| Package | Version | Line | Last on line | Newer | Status |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+        rank = {"STALE": 0, "UNKNOWN": 1, "WATCH": 2, "CURRENT": 3}
+        for (pkg, ver), h in sorted(seen.items(), key=lambda kv: (rank.get(kv[1].status, 9), kv[0])):
+            status = f"**{h.status}**" if h.status in ("STALE", "UNKNOWN") else h.status
+            lines.append(
+                f"| {_cell(pkg)} | {_cell(ver)} | {_cell(h.line)} | {_cell(h.line_last)} | {_cell(h.newer or '')} "
+                f"| {status}{' (' + _cell(h.note) + ')' if h.status == 'UNKNOWN' and h.note else ''} |"
+            )
+        lines.append("")
+    for r in result.runtimes:
+        status = r.status if r.status == "supported" else f"**{r.status}**"
+        lines.append(
+            f"- {_cell(r.location)}: {r.name} {_cell(r.version)}, end of life {r.eol or '?'}, plan by "
+            f"{r.plan_by or '?'}: {status}" + (f" ({_cell(r.note)})" if r.note else "")
+        )
+    if result.runtimes:
+        lines.append("")
     return lines
 
 
@@ -117,6 +179,7 @@ def render(result: ScanResult) -> str:
         lines += [f"- {_cell(r)}" for r in pol.reasons]
         lines += [f"- note: {_cell(n)}" for n in pol.notes]
         lines += [""] if pol.reasons or pol.notes else []
+    lines += _matrix(result)
     failed = [s for s in result.sources if s.status == "failed"]
     if failed:
         lines += ["## Sources that failed", ""]
@@ -143,6 +206,7 @@ def render(result: ScanResult) -> str:
         lines += ["No findings to show, but this is **not** a clean result: see Errors.", ""]
     else:
         lines += ["No known vulnerabilities in the checked components.", ""]
+    lines += _horizon(result)  # runtime end of life matters with no findings too
     if result.issues:
         lines += [
             "## Checks",

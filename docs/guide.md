@@ -192,6 +192,55 @@ Dependency notes:
 In JSON each finding has `dependencies` (`required_by` with each limit and whether the fix fits, the packages
 with findings it is tied to, `also_at`, `verdict`), and the result has `fix_order`.
 
+### The compatibility matrix
+
+Some packages only work at matching versions (`pydantic` with `pydantic-core`, `torch` with `torchvision`).
+Write them down once, in `vulniproof-matrix.toml` in the folder you scan (or pass `--matrix FILE`). Finish the
+matrix **before** you fix anything: a fix order made without it can split packages that must move together.
+
+```toml
+finalized = 2026-12-10          # the day you accepted the matrix; missing: NOT READY
+review_by = 2027-01-10          # check the groups and the horizon again by then; passed: NOT READY
+
+[groups.pydantic]
+packages = ["pydantic", "pydantic-core"]
+
+[groups.ml]
+packages = ["torch", "torchvision", "torchaudio"]
+locations = [".venv"]           # optional: only these scanned paths; empty or left out: everywhere
+```
+
+- Findings in one group become one fix step, and the step names the group (`matrix group ml` in "Why").
+- The report opens with **Matrix in force**: its path, a hash of the file (line endings ignored, so a fix
+  plan can name the matrix it used), `finalized`, `review_by` and the days left.
+- `finalized` missing or `review_by` passed: **NOT READY**, and the fix order is marked *not a plan to act
+  on*. The exit code does not change.
+- Only `finalized`, `review_by` and `groups` are allowed; a group needs two or more packages. A typo or a
+  wrong date is an error (exit 2) before anything goes online, so a group is never dropped silently.
+
+### Support horizon (`--horizon`)
+
+A fix inside a release line that is no longer maintained only buys time. With `--horizon` the report adds
+**Support horizon** (online; it changes no severity, deadline or exit code):
+
+```text
+## Support horizon
+
+| Package | Version | Line | Last on line | Newer | Status |
+| pillow | 12.3.0 | 12.x | 12.3.0 (2026-07-01) | 13.0.0 | WATCH |
+
+- .venv: python 3.11, end of life 2027-10-31, plan by 2027-08-02: supported
+```
+
+- **Line**: the major version (`0.<minor>` for `0.x`). **CURRENT**: the newest line. **WATCH**: a newer line
+  exists. **STALE**: no release on the line for 180 days while a newer line exists, so the next fix can only
+  come from moving to the newer line: plan that move instead of patching inside the line. **UNKNOWN**: the
+  look-up failed (the "horizon" source is marked failed; it is never shown as CURRENT).
+- **Runtimes**: the Python of each scanned virtual environment (from its `pyvenv.cfg`), with its end of life
+  from endoflife.date. **plan by** is 90 days before end of life: the move to a newer Python is tested and
+  released by then. Past plan by: **DUE**; past end of life: **EOL**. Shown also when there are no findings.
+- In JSON: `horizon` on each finding, `runtimes` and `matrix` on the result, `groups` on each fix step.
+
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Nothing breaks the policy |
@@ -215,6 +264,8 @@ vulniproof scan --fail-on high           # exit 1 on High or Critical (and every
 vulniproof scan --no-enrich              # no CISA KEV, no EPSS
 vulniproof scan --no-ai                  # no A1 PyPI look-ups and no A3-A6 file checks
 vulniproof scan --nvd                    # NVD severity for findings that have none (slow, see below)
+vulniproof scan --matrix deps.toml       # the compatibility matrix (default: vulniproof-matrix.toml)
+vulniproof scan --horizon               # release line and runtime end of life (online)
 ```
 
 ### Severity from NVD (optional)
@@ -447,7 +498,9 @@ Both hooks use the network, and your `[tool.vulniproof]` policy decides whether 
 ## Network, privacy and offline use
 
 - **Sent**: package names and versions to OSV; the CVE ids of findings to FIRST EPSS; package names to the PyPI
-  JSON API (check A1); with `--nvd`, the CVE ids of findings without a severity to NVD. The CISA KEV catalogue is downloaded whole, so nothing about you is sent to CISA.
+  JSON API (check A1); with `--nvd`, the CVE ids of findings without a severity to NVD; with `--horizon`, the names of packages with
+  findings to the PyPI JSON API and the Python release cycle (such as `3.11`) of each scanned environment to
+  endoflife.date. The CISA KEV catalogue is downloaded whole, so nothing about you is sent to CISA.
 - **Never sent**: file contents, code, model files, `.env` values, paths, user names or e-mail addresses.
   A3-A6 run on your machine.
 - **Proxies**: `HTTPS_PROXY` is used. Requests carry `User-Agent: vulniproof/<version>`.
