@@ -9,7 +9,7 @@ import re
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__, install
+from vulniproof import __version__, deps, install
 from vulniproof import decisions as records
 from vulniproof import policy as policy_engine
 from vulniproof.ai import a1, local
@@ -230,6 +230,7 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         decisions=known,
         decisions_file=DECISIONS_FILE if os.path.isfile(decisions_path) else None,
     )
+    deps.analyze(result)  # dependency context + fix order; offline, changes no finding or policy result
     for fmt, path in reports:
         _write(RENDER[fmt](result), path)
     for err in result.errors:

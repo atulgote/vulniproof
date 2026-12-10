@@ -42,4 +42,8 @@ def inventory(path: str, root: str) -> Inventory:
             if key not in seen:
                 seen.add(key)
                 inv.components.append(Component(name=key[0], version=key[1], location=rel))
+                inv.requires.setdefault(rel, {})[key[0]] = {
+                    "version": key[1],
+                    "requires": [r.strip() for r in headers.get_all("Requires-Dist") or []],
+                }
     return inv
