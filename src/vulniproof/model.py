@@ -96,6 +96,53 @@ class Dependencies(BaseModel):
     )
 
 
+class Horizon(BaseModel):
+    """Support horizon of the release line the finding's package is on (architecture §4c; `--horizon`, added in 0.1.0).
+
+    The line is the major version, or 0.<minor> for 0.x. CURRENT: our line is the newest. WATCH: a newer line exists and
+    ours had a release in the last 180 days. STALE: no release on our line for 180+ days while a newer line exists - the
+    next fix can only come from a line move. UNKNOWN: the look-up failed (see `note`)."""
+
+    line: str = ""
+    line_last: str = Field("", description="newest release on that line, 'version (date)'")
+    newer: str | None = Field(None, description="newest release, when it is on a newer line")
+    status: str = Field(description="CURRENT | WATCH | STALE | UNKNOWN")
+    note: str = ""
+
+
+class Runtime(BaseModel):
+    """End of life of a scanned environment's runtime (endoflife.date; `--horizon`, added in 0.1.0)."""
+
+    name: str = Field(description="python")
+    version: str = Field(description="the release cycle, e.g. 3.11")
+    location: str
+    eol: str | None = Field(None, description="end of security fixes")
+    support: str | None = Field(None, description="end of active support")
+    plan_by: str | None = Field(None, description="eol minus 90 days: the move is tested and released by then")
+    latest: str | None = None
+    status: str = Field(description="supported | DUE (past plan_by) | EOL | UNKNOWN")
+    note: str = ""
+
+
+class MatrixGroup(BaseModel):
+    packages: list[str] = Field(description="packages that move together (PEP 503 normalised)")
+    locations: list[str] = Field(default_factory=list, description="where the group applies; empty: everywhere")
+
+
+class MatrixInfo(BaseModel):
+    """The compatibility matrix in force (`vulniproof-matrix.toml`, architecture §4c, added in 0.1.0): finished before
+    any fix runs. `ready` False: the fix order is not a plan to act on until the owner finishes or reviews it."""
+
+    path: str
+    sha256: str = Field(description="content hash, line endings normalised: a fix plan names the matrix it used")
+    finalized: str | None = None
+    review_by: str | None = None
+    days_to_review: int | None = None
+    ready: bool
+    not_ready: list[str] = Field(default_factory=list, description="why it is not ready")
+    groups: dict[str, MatrixGroup] = Field(default_factory=dict)
+
+
 class Finding(BaseModel):
     id: str = Field(description="canonical id: CVE first, else GHSA, else the source id")
     aliases: list[str] = Field(default_factory=list)
@@ -128,6 +175,7 @@ class Finding(BaseModel):
     )
     exception: str | None = Field(None, description="the matching exception: owner, reason, expiry")
     dependencies: Dependencies | None = Field(None, description="dependency context (architecture §4b)")
+    horizon: Horizon | None = Field(None, description="support horizon of its release line (§4c, --horizon)")
 
     @property
     def key(self) -> str:
@@ -209,6 +257,7 @@ class FixStep(BaseModel):
     deadline: str | None = None
     known: bool = Field(True, description="False: no installed metadata, so ties between packages are not known")
     why: list[str] = Field(default_factory=list, description="which package needs which; fixes a limit blocks")
+    groups: list[str] = Field(default_factory=list, description="matrix groups the step's packages belong to (§4c)")
 
 
 class ScanResult(BaseModel):
@@ -226,6 +275,8 @@ class ScanResult(BaseModel):
     policy: PolicyResult | None = None
     issues: list[Issue] = Field(default_factory=list, description="results of the A1-A7 checks")
     fix_order: list[FixStep] = Field(default_factory=list, description="the order to fix findings in (§4b)")
+    matrix: MatrixInfo | None = Field(None, description="the compatibility matrix in force (§4c)")
+    runtimes: list[Runtime] = Field(default_factory=list, description="runtime end of life (§4c, --horizon)")
     # location -> package -> {"version", "requires"}: installed metadata of venv targets, for the dependency context.
     # Private: neither in the JSON nor in the schema.
     _graph: dict[str, dict[str, dict[str, object]]] = PrivateAttr(default_factory=dict)

@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- The compatibility matrix in force (`vulniproof-matrix.toml`, or `--matrix FILE`): groups of packages that
+  move together, `finalized` and `review_by`. Findings in one group are one fix step, named on it. The report
+  opens with "Matrix in force" (path, hash with line endings ignored, dates); a matrix that is not finalized
+  or past `review_by` is **NOT READY** and its fix order is marked "not a plan to act on". Unknown keys, a
+  one-package group or a bad date: exit 2 before any look-up. The exit code is otherwise unchanged.
+- `--horizon` (online, off by default): each finding's release line from PyPI (CURRENT / WATCH / STALE, STALE
+  when the line had no release for 180 days while a newer line exists), and each scanned environment's Python
+  end of life from the endoflife.date API v1, with plan by = end of life - 90 days (DUE / EOL). A failed
+  look-up is UNKNOWN and a failed "horizon" source, never CURRENT. Changes no severity, deadline or policy
+  result. Schema `findings/v1`: fields added only (`horizon`, `runtimes`, `matrix`, fix step `groups`).
+  (Found in a real scan: packages with Critical findings sat on lines with no release for 180+ days.)
 - Dependency context and fix order in every scan (offline, by default). Each finding gets `dependencies`: the
   installed packages that require it, with their version limit and whether the fixed version meets it
   (`BLOCKED BY` when it does not), the other findings it is tied to, and the same package at another version

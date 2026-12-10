@@ -16,7 +16,7 @@ from packaging.markers import default_environment
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
 
-from vulniproof.model import Dependencies, Finding, FixStep, RequiredBy, ScanResult, Severity
+from vulniproof.model import Dependencies, Finding, FixStep, MatrixInfo, RequiredBy, ScanResult, Severity
 from vulniproof.names import normalize
 
 # location -> normalised name -> {"version": str, "requires": [Requires-Dist strings]}
@@ -140,11 +140,12 @@ def analyze(result: ScanResult, graph: Graph | None = None) -> None:
         elif not dep.verdict:
             dep.verdict.append("STANDALONE")
         f.dependencies = dep
-    result.fix_order = order(result.findings, graph, edges)
+    result.fix_order = order(result.findings, graph, edges, result.matrix)
 
 
-def _clusters(names: Iterable[str], edges: dict[str, set[str]]) -> list[list[str]]:
-    """Findings where one package requires the other itself form one cluster (tooling never ties)."""
+def _clusters(names: Iterable[str], edges: dict[str, set[str]], ties: Iterable[list[str]] = ()) -> list[list[str]]:
+    """Findings where one package requires the other itself, or that share a matrix group (§4c), form one cluster
+    (tooling never ties)."""
     vuln = set(names)
     parent = {n: n for n in vuln}
 
@@ -157,6 +158,10 @@ def _clusters(names: Iterable[str], edges: dict[str, set[str]]) -> list[list[str
     for a in vuln - TOOLING:
         for b in (edges.get(a, set()) & vuln) - TOOLING:
             parent[find(a)] = find(b)
+    for g in ties:
+        members = sorted(set(g) & vuln)
+        for b in members[1:]:
+            parent[find(members[0])] = find(b)
     groups: dict[str, list[str]] = {}
     for n in sorted(vuln):
         groups.setdefault(find(n), []).append(n)
@@ -164,8 +169,14 @@ def _clusters(names: Iterable[str], edges: dict[str, set[str]]) -> list[list[str
     return [sorted(g, key=lambda n: (len(reach.get(n, set()) & set(g)), n)) for g in groups.values()]
 
 
-def order(findings: list[Finding], graph: Graph, edges: dict[str, dict[str, set[str]]] | None = None) -> list[FixStep]:
-    """The fix order: malicious, KEV, worst severity, earliest deadline; one step per cluster, required-first."""
+def order(
+    findings: list[Finding],
+    graph: Graph,
+    edges: dict[str, dict[str, set[str]]] | None = None,
+    matrix: MatrixInfo | None = None,
+) -> list[FixStep]:
+    """The fix order: malicious, KEV, worst severity, earliest deadline; one step per cluster, required-first.
+    Matrix groups (§4c) tie their members into one step and are named on it."""
     edges = edges if edges is not None else {loc: direct(env) for loc, env in graph.items()}
     per_loc: dict[str, dict[str, list[Finding]]] = {}
     for f in findings:
@@ -173,7 +184,10 @@ def order(findings: list[Finding], graph: Graph, edges: dict[str, dict[str, set[
             per_loc.setdefault(loc, {}).setdefault(f.package, []).append(f)
     steps: list[tuple[tuple[int, int, int, str], FixStep]] = []
     for loc, pkgs in sorted(per_loc.items()):
-        for cluster in _clusters(pkgs, edges.get(loc, {})):
+        named = {
+            n: g.packages for n, g in (matrix.groups.items() if matrix else []) if not g.locations or loc in g.locations
+        }
+        for cluster in _clusters(pkgs, edges.get(loc, {}), named.values()):
             fs = [f for n in cluster for f in pkgs[n]]
             best = min(fs, key=_rank)
             worst = max((f.severity for f in fs), key=lambda s: s.rank, default=Severity.UNKNOWN)
@@ -201,6 +215,7 @@ def order(findings: list[Finding], graph: Graph, edges: dict[str, dict[str, set[
                 deadline=min((f.deadline for f in fs if f.deadline), default=None),
                 known=loc in graph,
                 why=needs + blocked,
+                groups=sorted(n for n, members in named.items() if set(members) & set(cluster)),
             )
             steps.append((_rank(best), step))
     steps.sort(key=lambda s: (s[0], s[1].location, s[1].packages[0]))

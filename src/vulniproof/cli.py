@@ -4,12 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import os
 import re
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__, deps, install
+from vulniproof import __version__, deps, horizon, install
 from vulniproof import decisions as records
 from vulniproof import policy as policy_engine
 from vulniproof.ai import a1, local
@@ -89,6 +90,20 @@ def build_parser() -> argparse.ArgumentParser:
             help="ask NIST NVD for the severity of findings that have none (rate-limited: about 6.5 s per CVE, 0.7 s "
             "with your own NVD_API_KEY, which also turns this on). This product uses the NVD API but is not "
             "endorsed or certified by the NVD",
+        )
+        p.add_argument(
+            "--matrix",
+            metavar="FILE",
+            default=None,
+            help=f"the compatibility matrix: packages that move together, finalized / review_by dates (default: "
+            f"{horizon.MATRIX_FILE} in the scanned folder, if there is one). Groups tie their findings into one fix "
+            "step; an unfinished or overdue matrix is marked NOT READY in the report",
+        )
+        p.add_argument(
+            "--horizon",
+            action="store_true",
+            help="look up the support horizon: each finding's release line on PyPI (CURRENT / WATCH / STALE) and the "
+            "end of life of each scanned environment's Python (endoflife.date). Online; changes no result",
         )
         p.add_argument(
             "--no-ai",
@@ -193,6 +208,15 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
             print(f"vulniproof: error: {err}", file=sys.stderr)
         return EXIT_ERROR if result.errors else EXIT_OK
     reports = _reports(args, parser)  # usage errors before any look-up
+    today = dt.datetime.now(dt.UTC).date()
+    matrix_path = args.matrix or os.path.join(root, horizon.MATRIX_FILE)
+    matrix = None
+    if args.matrix or os.path.isfile(matrix_path):
+        try:
+            matrix = horizon.load_matrix(matrix_path, today)
+        except horizon.MatrixError as exc:
+            print(f"vulniproof: error: {exc}", file=sys.stderr)
+            return EXIT_ERROR
     fail_on = args.fail_on or cfg.policy.fail_on
     ai_files = args.command == "scan" and cfg.ai.file_checks and not args.no_ai
     if args.command == "scan":
@@ -230,7 +254,10 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         decisions=known,
         decisions_file=DECISIONS_FILE if os.path.isfile(decisions_path) else None,
     )
-    deps.analyze(result)  # dependency context + fix order; offline, changes no finding or policy result
+    if args.horizon and not result.errors:
+        horizon.lookup(result, client, list(getattr(args, "paths", None) or ["."]), today)
+    result.matrix = matrix
+    deps.analyze(result)  # dependency context + fix order (+ matrix groups); changes no finding or policy result
     for fmt, path in reports:
         _write(RENDER[fmt](result), path)
     for err in result.errors:
