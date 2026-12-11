@@ -20,7 +20,16 @@ Key = tuple[str, str, str]
 
 def lookup(components: list[Component], http: HttpClient) -> tuple[dict[Key, list[str]], dict[str, Any]]:
     """Returns (component key -> advisory ids, advisory id -> full OSV record)."""
-    keys = sorted({(c.ecosystem, c.name, c.version) for c in components})
+    hits = ids(sorted({(c.ecosystem, c.name, c.version) for c in components}), http)
+    all_ids = sorted({i for v in hits.values() for i in v})
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        details = dict(zip(all_ids, pool.map(lambda i: http.get_json(VULN.format(i)), all_ids), strict=True))
+    return hits, details
+
+
+def ids(keys: list[Key], http: HttpClient) -> dict[Key, list[str]]:
+    """Advisory ids per (ecosystem, name, version), without the records (also `advise`'s clean check of candidate
+    versions). A key with no advisory is absent."""
     asks = [(key, version) for key in keys for version in query_versions(key)]
     found: dict[Key, set[str]] = {}
     for start in range(0, len(asks), BATCH):
@@ -31,19 +40,15 @@ def lookup(components: list[Component], http: HttpClient) -> tuple[dict[Key, lis
         if len(results) != len(chunk):
             raise ValueError(f"OSV returned {len(results)} results for {len(chunk)} queries")
         for (key, _), query, result in zip(chunk, queries, results, strict=True):
-            ids = [v["id"] for v in result.get("vulns", [])]
+            got = [v["id"] for v in result.get("vulns", [])]
             token = result.get("next_page_token")
             while token:  # a package with very many advisories is paged
                 page = http.post_json(QUERY, {**query, "page_token": token})
-                ids += [v["id"] for v in page.get("vulns", [])]
+                got += [v["id"] for v in page.get("vulns", [])]
                 token = page.get("next_page_token")
-            if ids:
-                found.setdefault(key, set()).update(ids)
-    hits = {key: sorted(ids) for key, ids in found.items()}
-    ids = sorted({i for v in hits.values() for i in v})
-    with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        details = dict(zip(ids, pool.map(lambda i: http.get_json(VULN.format(i)), ids), strict=True))
-    return hits, details
+            if got:
+                found.setdefault(key, set()).update(got)
+    return {key: sorted(v) for key, v in found.items()}
 
 
 def query_versions(key: Key) -> list[str]:

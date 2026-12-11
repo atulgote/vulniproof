@@ -241,6 +241,99 @@ A fix inside a release line that is no longer maintained only buys time. With `-
   released by then. Past plan by: **DUE**; past end of life: **EOL**. Shown also when there are no findings.
 - In JSON: `horizon` on each finding, `runtimes` and `matrix` on the result, `groups` on each fix step.
 
+### Recommended versions (`advise`)
+
+"Fixed in 2.0" is not yet a decision: 2.0 may need a newer Python than yours, have no wheel for your platform,
+carry an advisory of its own, or break a package that needs the old version. `vulniproof advise` scans like
+`scan` and then recommends, for each vulnerable package in each place, the **smallest safe step**: the lowest
+version above the installed one that
+
+1. supports the project's Python (`Requires-Python`) and has a **wheel** for that Python and platform;
+2. has **no known advisory** itself (all of them, not only the one found), is not yanked and not a pre-release;
+3. stays inside the matrix **hold** for the package, if you set one;
+4. is accepted by every installed package that **needs it**, or else names the smallest upgrade of that
+   package that accepts it: **also move**;
+5. finds what **it needs** itself installed, or else names the smallest usable version of that: also move.
+
+The newest version that passes the same rules is shown as the alternative. Then pip's resolver **proves**
+the whole set of each place installs together: `pip install --dry-run --only-binary :all:` for the project's
+Python and platform, every other package at its installed version. Nothing is installed and no package code
+runs. (`--no-resolve` skips the proof.)
+
+```text
+## Recommended versions
+
+| Where | Package | Now | Recommended | Step | Newest safe | Also move | Proof | Notes |
+| .venv | lib | 1.0 | 1.2 | minor | 1.3 | app 2.0 -> 2.1 | yes | |
+
+Lower versions not recommended:
+
+- `lib` (.venv): 1.1 has 1 known advisory (GHSA-xxxx)
+
+### Python upgrade readiness: .venv (Python 3.11.9)
+
+| Python | End of life | Ready | As is | Upgrades needed | Blockers |
+| 3.12 | 2028-10-31 | yes | 41 | 2 | |
+| 3.13 | 2029-10-31 | **no** | 39 | 3 | old-ext 1.0: no release for Python 3.13 on this machine (windows-amd64) |
+```
+
+- **Which Python**: a virtual environment's own (`pyvenv.cfg`); for a requirement or lock file, or to plan for
+  another Python, give `--python 3.12`. **Which platform**: this machine, or `--platform linux-x86_64` (also
+  `linux-aarch64`, `windows-x86_64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, or an exact tag such as
+  `manylinux_2_34_x86_64`) when the project runs elsewhere, such as a Linux server. Packages that the
+  environment needs only on this machine's platform (`pywin32; sys_platform == "win32"`) are left out of the
+  checks for the other platform. pip reads environment markers for the machine it runs on, so when such a
+  package exists the proof for another platform says *not known* and asks you to run advise on that platform
+  (for example in CI).
+- **Status**: RECOMMENDED; BLOCKED (no candidate passes: the skipped versions say why); NO FIX (every newer
+  version still has an advisory); REMOVE (reported malicious); UNKNOWN (a look-up failed: never a guess).
+- **Step**: patch, minor or MAJOR. A MAJOR step, or a version on a STALE release line, is called out.
+- **Which versions are tried**: rules 1–3 and the advisories are checked on every newer release; the dependency
+  rules 4–5, which read each version's metadata, on the 40 lowest and the 15 highest releases that pass them. So a
+  clean release after dozens of affected ones is still found.
+- **Proof**: *yes* the change installs with the rest (the whole set together, or, when the whole set does not
+  resolve, in a smaller part found by halving the set); *no* this change does not resolve with the rest as
+  installed (pip's words are shown); *not known* the environment as installed does not resolve either, or the
+  halving stopped at its limit of 16 more pip runs; *not run* (`--no-resolve`, or pip is not available). Packages pip cannot take from PyPI as a wheel (a private
+  package, a source-only build) are left out of the proof and named.
+- **Python upgrade readiness**: each newer Python that is released and supported, checked against every
+  installed package: ready as it is, needs an upgrade first, or blocked (no release for it). The newest ready
+  Python is recommended.
+- **Limits**: the rules read what each package publishes about itself, and pip proves the versions install
+  together. Neither can show that the application behaves the same: a package can change its behaviour or
+  break on a new Python without saying so. **Run the project's own tests on the new set before it goes live.**
+
+#### Resources that are not Python packages
+
+A database, a container image, Node or a cluster has its own end of life, and what works with what is in
+each vendor's documentation, not in a form a tool can read. Write it down in the matrix file, and `advise`
+checks every next version against it:
+
+```toml
+[holds]
+torch = "<2.7"                     # advise recommends nothing outside this range
+
+[resources.postgres]
+version = "16.4"
+product = "postgresql"             # the endoflife.date product id: end of life and the newest release
+
+[resources.zitadel]
+version = "v4.20.8"                # no product: its releases are checked by hand (MANUAL)
+needs = { postgres = ">=14,<18" }  # from the vendor's documentation
+note = "Zitadel docs, database requirements, read 2026-12-11"
+```
+
+For each resource the report shows its release cycle, end of life and status (supported, DUE within 90 days
+of end of life, EOL), and the recommended next version: the newest patch of its cycle while that is
+supported, else the first supported cycle that every `needs` of the other resources accepts. A need that the
+current versions already break is shown as **CONFLICT NOW**.
+
+#### A draft matrix
+
+`--write-matrix FILE` writes the groups `advise` found (packages that must move together, and packages pinned
+to each other with `==`), with the groups, holds and resources of the matrix in force. It is **not
+finalized**: check it, then set `finalized` and `review_by`. It never overwrites a file.
+
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Nothing breaks the policy |
@@ -267,6 +360,19 @@ vulniproof scan --nvd                    # NVD severity for findings that have n
 vulniproof scan --matrix deps.toml       # the compatibility matrix (default: vulniproof-matrix.toml)
 vulniproof scan --horizon               # release line and runtime end of life (online)
 ```
+
+### advise
+
+```bash
+vulniproof advise                        # the current folder: recommended versions, proof, newer Pythons
+vulniproof advise .venv --platform linux-x86_64   # the project runs on Linux
+vulniproof advise requirements.txt --python 3.11  # a requirement file: say which Python it runs on
+vulniproof advise --no-resolve           # skip pip's proof
+vulniproof advise --write-matrix vulniproof-matrix.draft.toml
+```
+
+The same options as `scan`, plus `--python`, `--platform`, `--no-resolve` and `--write-matrix`. It goes
+online (PyPI, OSV, endoflife.date and pip's index) and changes nothing; the exit code is the same as `scan`'s.
 
 ### Severity from NVD (optional)
 

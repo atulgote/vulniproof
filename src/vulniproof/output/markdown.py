@@ -6,11 +6,13 @@ import re
 
 from packaging.version import InvalidVersion, Version
 
+from vulniproof.advise import LIMIT
 from vulniproof.model import Finding, Horizon, ScanResult, Severity
 from vulniproof.sources import epss, kev, nvd, osv, pypi
 
 CREDIT = {m.NAME: m.ATTRIBUTION for m in (osv, kev, epss, nvd, pypi)}
 CREDIT["horizon"] = "Release dates from PyPI; runtime end of life from endoflife.date (MIT)"
+CREDIT["advise"] = "Release facts from PyPI; advisories from OSV; end of life from endoflife.date (MIT); proof by pip"
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -145,6 +147,92 @@ def _horizon(result: ScanResult) -> list[str]:
     return lines
 
 
+def _advice(result: ScanResult) -> list[str]:
+    """Recommended versions (architecture §4d, advise): the smallest safe step, what moves with it, pip's proof."""
+    if not result.advice and not result.python_readiness and not result.resources:
+        return []
+    lines = [
+        "## Recommended versions",
+        "",
+        "The smallest safe step: the lowest version above the installed one that supports the project's Python, has a "
+        "wheel for its platform, has no known advisory, stays in the matrix holds, and fits what needs it and what it "
+        "needs. *Also move*: packages that must change with it. *Proof*: pip's resolver on the whole set of the place "
+        "(nothing installed). **" + LIMIT + "**",
+        "",
+    ]
+    if result.advice:
+        lines += [
+            "| Where | Package | Now | Recommended | Step | Newest safe | Also move | Proof | Notes |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        rank = {"REMOVE": 0, "BLOCKED": 1, "NO FIX": 2, "UNKNOWN": 3, "RECOMMENDED": 4}
+        for a in sorted(result.advice, key=lambda a: (rank.get(a.status, 9), a.location, a.package)):
+            rec = a.recommended if a.status == "RECOMMENDED" else f"**{a.status}**"
+            moves = "; ".join(f"{m.package} {m.version} -> {m.to}" for m in a.also_move)
+            notes = list(a.notes)
+            if a.groups:
+                notes.insert(0, f"matrix group {', '.join(a.groups)}: move its members in the same step")
+            if a.proof_note and a.proof != "yes":
+                notes.append(f"proof: {a.proof_note}")
+            if a.status != "RECOMMENDED" and a.skipped:
+                notes.append("skipped: " + "; ".join(f"{s.version} {s.reason}" for s in a.skipped[:3]))
+            proof = a.proof if a.proof == "yes" else f"**{a.proof}**" if a.proof in ("no", "not known") else a.proof
+            lines.append(
+                f"| {_cell(a.location)} | {_cell(a.package)} | {_cell(a.version)} | {_cell(rec or '')} "
+                f"| {_cell(a.change or '')} | {_cell(a.newest_safe or '')} | {_cell(moves)} | {proof} "
+                f"| {_cell('; '.join(notes))} |"
+            )
+        lines.append("")
+        proved = next((a.proof_note for a in result.advice if a.proof == "yes" and a.proof_note), "")
+        if proved:
+            lines += [f"Proof: {_cell(proved)}", ""]
+        shown = [a for a in result.advice if a.status == "RECOMMENDED" and a.skipped]
+        if shown:
+            lines += ["Lower versions not recommended:", ""]
+            lines += [
+                f"- `{_cell(a.package)}` ({_cell(a.location)}): "
+                + "; ".join(f"{_cell(s.version)} {_cell(s.reason)}" for s in a.skipped[:5])
+                + (f" (+{len(a.skipped) - 5} more)" if len(a.skipped) > 5 else "")
+                for a in shown
+            ]
+            lines.append("")
+    for p in result.python_readiness:
+        lines += [f"### Python upgrade readiness: {_cell(p.location)} (Python {_cell(p.current)})", ""]
+        if p.options:
+            lines += [
+                "| Python | End of life | Ready | As is | Upgrades needed | Blockers |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+            for o in p.options:
+                lines.append(
+                    f"| {o.version} | {o.eol or '?'} | {'yes' if o.ready else '**no**'} | {o.as_is} "
+                    f"| {len(o.upgrades)} | {_cell('; '.join(o.blockers[:5]))}{' ...' if len(o.blockers) > 5 else ''} |"
+                )
+            lines.append("")
+        lines += [
+            f"Recommended: **Python {p.recommended}**. {_cell(p.note)}" if p.recommended else _cell(p.note),
+            "",
+        ]
+        if p.eol:
+            lines += [f"Python {_cell('.'.join(p.current.split('.')[:2]))} end of life: {p.eol}.", ""]
+    if result.resources:
+        lines += [
+            "### Other resources (from the matrix)",
+            "",
+            "| Resource | Now | Cycle | End of life | Status | Recommended | Newest that fits | Blocked by | Notes |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for r in result.resources:
+            status = r.status if r.status == "supported" else f"**{r.status}**"
+            lines.append(
+                f"| {_cell(r.name)} | {_cell(r.version)} | {_cell(r.cycle or '')} | {r.eol or ''} | {status} "
+                f"| {_cell(r.recommended or '')} | {_cell(r.newest_supported or '')} "
+                f"| {_cell('; '.join(r.blocked_by))} | {_cell('; '.join(r.notes))} |"
+            )
+        lines.append("")
+    return lines
+
+
 def render(result: ScanResult) -> str:
     counts = result.counts()
     lines = [
@@ -206,6 +294,7 @@ def render(result: ScanResult) -> str:
         lines += ["No findings to show, but this is **not** a clean result: see Errors.", ""]
     else:
         lines += ["No known vulnerabilities in the checked components.", ""]
+    lines += _advice(result)
     lines += _horizon(result)  # runtime end of life matters with no findings too
     if result.issues:
         lines += [

@@ -70,6 +70,12 @@ def render(result: ScanResult) -> str:
             },
         )
         for loc in f.locations or ["."]:
+            adv = next((a for a in result.advice if a.location == loc and a.package == f.package), None)
+            text = _message(f)
+            if adv is not None and adv.recommended:
+                text += f" Recommended: {adv.recommended} (smallest safe step; pip proof: {adv.proof})."
+            elif adv is not None:
+                text += f" Recommended: none ({adv.status})."
             region = {}
             line = next((c.line for c in result.components if c.location == loc and c.name == f.package), None)
             if line:
@@ -78,7 +84,7 @@ def render(result: ScanResult) -> str:
                 {
                     "ruleId": rid,
                     "level": LEVEL[f.severity],
-                    "message": {"text": _message(f)},
+                    "message": {"text": text},
                     "locations": [{"physicalLocation": {"artifactLocation": {"uri": loc}, **region}}],
                     "partialFingerprints": {"vulniproof/v1": f.key},
                 }

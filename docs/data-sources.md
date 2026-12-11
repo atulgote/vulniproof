@@ -12,8 +12,8 @@ This is the maintainer's reading of public pages, not legal advice.
 | [OSV](https://osv.dev) API | Advisories, fixed versions, malicious-package reports | Package names and versions | No licence of its own; each record keeps its upstream database's licence (below). No rate limit: "Currently there are no limits on the API." ([API docs](https://google.github.io/osv.dev/api/)) | Batched queries; at most 3 retries with back-off; every finding keeps its record id (SARIF and CycloneDX link to the record) |
 | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | "Known exploited" flag and the date CISA added it | Nothing: the whole catalogue is downloaded | CC0 1.0: "You may use this data in any legal manner." The CISA logo and DHS seal may not be used ([licence](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt)) | Named as the source; no logo or seal |
 | [FIRST EPSS](https://www.first.org/epss/) | Chance of exploitation in the next 30 days | CVE ids of the findings | Free, no registration. "Attribution is requested when EPSS data is used in publications or products." The API is meant for "one CVE or a small batch", not bulk copies ([FAQ](https://www.first.org/epss/faq), [data](https://www.first.org/epss/data)) | Only the CVEs of the findings, 80 per request; attribution in NOTICE, in each report's sources, and in the Markdown report's last line |
-| [PyPI JSON API](https://docs.pypi.org/api/json/) | Check A1: does the project exist, release dates, yanked flags; with `--horizon`, the release line of each finding's package | Package names | [PyPI Terms of Service](https://policies.python.org/pypi.org/Terms-of-Service/) (25 Feb 2025): abuse or "excessively frequent requests" can lead to suspension; no numeric limit stated | One request per distinct name, 4 at a time, only for names declared in requirement, `pyproject.toml` and lock files; names in `allow_names` are not sent; `--no-ai` turns it off. `--horizon` (off by default): one request per package with a finding |
-| [endoflife.date API v1](https://endoflife.date/docs/api/v1/) | `--horizon`: end of life of each scanned environment's Python | The product name `python` and the release cycle (such as `3.11`) | The API's OpenAPI description (`api_v1/openapi.yml`, v1.2.1, read 2026-12-10) declares the MIT License ([LICENSE](https://github.com/endoflife-date/endoflife.date/blob/master/LICENSE)). No rate limit is stated; the API can answer 429 "Too many requests, retry later". The v0 paths (`/api/{product}/{cycle}.json`) are "currently deprecated" | One request per distinct environment, only with `--horizon`; v1 paths only; the shared retry with back-off; credited in the Markdown report's last line |
+| [PyPI JSON API](https://docs.pypi.org/api/json/) | Check A1: does the project exist, release dates, yanked flags; with `--horizon`, the release line of each finding's package | Package names | [PyPI Terms of Service](https://policies.python.org/pypi.org/Terms-of-Service/) (25 Feb 2025): abuse or "excessively frequent requests" can lead to suspension; no numeric limit stated | One request per distinct name, 4 at a time, only for names declared in requirement, `pyproject.toml` and lock files; names in `allow_names` are not sent; `--no-ai` turns it off. `--horizon` (off by default): one request per package with a finding. `advise` (only when run): one project request per installed package, 4 at a time, and one per-release request (`/pypi/<name>/<version>/json`, its `Requires-Dist`) for each version it checks; each URL once per run |
+| [endoflife.date API v1](https://endoflife.date/docs/api/v1/) | `--horizon`: end of life of each scanned environment's Python | The product name `python` and the release cycle (such as `3.11`) | The API's OpenAPI description (`api_v1/openapi.yml`, v1.2.1, read 2026-12-10) declares the MIT License ([LICENSE](https://github.com/endoflife-date/endoflife.date/blob/master/LICENSE)). No rate limit is stated; the API can answer 429 "Too many requests, retry later". The v0 paths (`/api/{product}/{cycle}.json`) are "currently deprecated" | One request per distinct environment, only with `--horizon`; `advise`: one request for `python` and one per `product` named in the matrix file (`/api/v1/products/<product>`); v1 paths only; the shared retry with back-off; credited in the Markdown report's last line |
 
 ## Licences of the advisory records OSV returns for PyPI
 
@@ -57,7 +57,8 @@ CycloneDX output also links to `nvd.nist.gov` pages for CVE ids; that is only a 
 
 ## Not used in 0.1.0
 
-- **endoflife.date for frameworks.** Only Python is asked (`--horizon`); other products come later.
+- **endoflife.date for frameworks found on their own.** Only Python, and the products the owner names in the
+  matrix file's `[resources]` (`advise`), are asked.
 
 ## What leaves your machine
 
@@ -66,6 +67,9 @@ CycloneDX output also links to `nvd.nist.gov` pages for CVE ids; that is only a 
 - `--no-enrich`: no KEV download and no EPSS request.
 - `--horizon` (off by default): the names of packages with findings to PyPI, and `python` with each scanned
   environment's release cycle to endoflife.date.
+- `advise`: the same as `scan`, plus every installed package name and the versions it checks to PyPI and OSV,
+  `python` and the matrix's resource products to endoflife.date, and pip's own metadata downloads from your
+  configured index for the proof (nothing is installed).
 - `sbom`: nothing; it does not use the network.
 - `install`: the same as `check`, plus pip's own downloads from your configured index.
 - Never sent: file contents, code, model files, `.env` values, paths, user names, e-mail addresses. Checks A3-A6
