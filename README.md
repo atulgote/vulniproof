@@ -16,7 +16,7 @@ vulniproof install transformers         # instead of pip install: shows the find
 ```
 
 > **Status: release candidate.** `0.1.0rc1` has everything planned for `0.1.0`: scanning, the policy gate,
-> SBOM output, the install guard and the AI checks A1 and A3-A6. The first full release, `0.1.0`, is planned
+> SBOM output, the install guard, recommended versions (`advise`) and the AI checks A1 and A3-A6. The first full release, `0.1.0`, is planned
 > for **16 December 2026**.
 
 ## What 0.1.0 will do
@@ -29,6 +29,11 @@ vulniproof install transformers         # instead of pip install: shows the find
   Optionally (`--nvd`, off by default) NIST NVD fills in a severity the advisories do not state, marked "(NVD)".
 - **Reports:** JSON (versioned schema), SARIF (GitHub code scanning), Markdown, CycloneDX 1.6 SBOM.
 - **Policy gate:** a deadline per finding, exceptions that expire, or fail on a severity; clear exit codes for CI.
+- **Recommended versions:** `vulniproof advise` names, for each vulnerable package, the smallest safe step:
+  a version that supports your Python, has a wheel for your platform, has no known advisory, and fits the
+  packages that need it (or names the ones that must move with it), proved with pip's resolver without
+  installing anything. It also checks each newer Python against every package, and resources such as a
+  database or an image (end of life, and the next version the others accept) from your matrix file.
 - **Install guard:** `vulniproof install <package>` shows the known vulnerabilities first, **always installs**
   (you decide), and records what was installed with known findings. The one exception: a package reported
   **malicious** is not installed unless you name it with `--allow-malicious <name>`.
@@ -60,6 +65,7 @@ vulniproof scan                       # the current folder: requirement files, p
 vulniproof scan .venv                 # one virtual environment
 vulniproof check requirements.txt     # before installing anything
 vulniproof check "requests==2.19.0"   # one package
+vulniproof advise                     # which version to move each vulnerable package to, and what moves with it
 vulniproof scan --format sarif -o vulniproof.sarif   # in CI
 vulniproof scan --report sarif=r.sarif --report markdown=r.md   # several reports from one run
 vulniproof sbom -o bom.json           # CycloneDX 1.6 SBOM of what a scan finds (no network)

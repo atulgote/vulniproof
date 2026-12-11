@@ -1,5 +1,183 @@
 {
   "$defs": {
+    "Advice": {
+      "description": "The version `advise` recommends for one vulnerable package in one place (architecture §4d, added in 0.1.0).\n\n`recommended` is the smallest safe step: the lowest version above the installed one that has no known advisory and\npasses every rule (Python, wheel, what needs it, what it needs, matrix holds). `newest_safe` passes the same rules.\n`proof` is pip's resolver on the whole set (installs nothing): it shows the versions install together, not that the\napplication behaves the same; only the project's own tests show that.",
+      "properties": {
+        "also_move": {
+          "items": {
+            "$ref": "#/$defs/AlsoMove"
+          },
+          "title": "Also Move",
+          "type": "array"
+        },
+        "change": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "patch | minor | MAJOR (from the installed version)",
+          "title": "Change"
+        },
+        "findings": {
+          "description": "advisory ids it closes",
+          "items": {
+            "type": "string"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "groups": {
+          "description": "matrix groups: their members move in the same step",
+          "items": {
+            "type": "string"
+          },
+          "title": "Groups",
+          "type": "array"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "release-line status of the recommended version (§4c)",
+          "title": "Line"
+        },
+        "location": {
+          "title": "Location",
+          "type": "string"
+        },
+        "newest_safe": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Newest Safe"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "platform": {
+          "default": "",
+          "description": "the platform the wheel rule used",
+          "title": "Platform",
+          "type": "string"
+        },
+        "proof": {
+          "default": "not run",
+          "description": "yes | no | not known | not run",
+          "title": "Proof",
+          "type": "string"
+        },
+        "proof_note": {
+          "default": "",
+          "title": "Proof Note",
+          "type": "string"
+        },
+        "python": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the Python the rules used, e.g. 3.11.9",
+          "title": "Python"
+        },
+        "recommended": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recommended"
+        },
+        "skipped": {
+          "description": "lower versions and why not (at most 20)",
+          "items": {
+            "$ref": "#/$defs/Skipped"
+          },
+          "title": "Skipped",
+          "type": "array"
+        },
+        "status": {
+          "description": "RECOMMENDED | BLOCKED | NO FIX | REMOVE | UNKNOWN",
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "location",
+        "package",
+        "version",
+        "status"
+      ],
+      "title": "Advice",
+      "type": "object"
+    },
+    "AlsoMove": {
+      "description": "Another package that must change with the recommended version (§4d).",
+      "properties": {
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "to": {
+          "title": "To",
+          "type": "string"
+        },
+        "version": {
+          "description": "installed now",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "version",
+        "to",
+        "reason"
+      ],
+      "title": "AlsoMove",
+      "type": "object"
+    },
     "Component": {
       "description": "One package at one version, found in one place.",
       "properties": {
@@ -632,6 +810,14 @@
           "title": "Groups",
           "type": "object"
         },
+        "holds": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "package -> version range the owner keeps it in (`advise` stays inside)",
+          "title": "Holds",
+          "type": "object"
+        },
         "not_ready": {
           "description": "why it is not ready",
           "items": {
@@ -647,6 +833,13 @@
         "ready": {
           "title": "Ready",
           "type": "boolean"
+        },
+        "resources": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MatrixResource"
+          },
+          "title": "Resources",
+          "type": "object"
         },
         "review_by": {
           "anyOf": [
@@ -672,6 +865,46 @@
         "ready"
       ],
       "title": "MatrixInfo",
+      "type": "object"
+    },
+    "MatrixResource": {
+      "description": "A resource the project runs on that is not a Python package (a database, a container image, Node, a cluster):\nits version, its endoflife.date product, and what it needs of the other resources, as the owner took it from the\nvendors' documentation (`advise` checks every next version against these; it never invents one).",
+      "properties": {
+        "needs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "other resource -> version range, e.g. >=14,<18",
+          "title": "Needs",
+          "type": "object"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "product": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "endoflife.date product id, e.g. postgresql; None: checked by hand",
+          "title": "Product"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "title": "MatrixResource",
       "type": "object"
     },
     "PolicyResult": {
@@ -724,6 +957,124 @@
       "title": "PolicyResult",
       "type": "object"
     },
+    "PythonOption": {
+      "description": "One newer Python release cycle, checked against every installed package (§4d).",
+      "properties": {
+        "as_is": {
+          "default": 0,
+          "description": "packages whose installed version already supports it",
+          "title": "As Is",
+          "type": "integer"
+        },
+        "blockers": {
+          "description": "'name: why' with no release for it",
+          "items": {
+            "type": "string"
+          },
+          "title": "Blockers",
+          "type": "array"
+        },
+        "eol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eol"
+        },
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "unknown": {
+          "description": "not on PyPI: not checked",
+          "items": {
+            "type": "string"
+          },
+          "title": "Unknown",
+          "type": "array"
+        },
+        "upgrades": {
+          "description": "'name installed -> version' needed for it",
+          "items": {
+            "type": "string"
+          },
+          "title": "Upgrades",
+          "type": "array"
+        },
+        "version": {
+          "description": "release cycle, e.g. 3.13",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "ready"
+      ],
+      "title": "PythonOption",
+      "type": "object"
+    },
+    "PythonReadiness": {
+      "properties": {
+        "current": {
+          "description": "the environment's Python",
+          "title": "Current",
+          "type": "string"
+        },
+        "eol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eol"
+        },
+        "location": {
+          "title": "Location",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/PythonOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "recommended": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the newest supported Python every package is ready for",
+          "title": "Recommended"
+        }
+      },
+      "required": [
+        "location",
+        "current"
+      ],
+      "title": "PythonReadiness",
+      "type": "object"
+    },
     "RequiredBy": {
       "description": "An installed package that requires the finding's package (dependency context, architecture §4b).",
       "properties": {
@@ -766,6 +1117,105 @@
         "applies"
       ],
       "title": "RequiredBy",
+      "type": "object"
+    },
+    "ResourceAdvice": {
+      "description": "A non-Python resource from the matrix (§4d): end of life, and the next version that every declared need of the\nother resources accepts.",
+      "properties": {
+        "blocked_by": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Blocked By",
+          "type": "array"
+        },
+        "cycle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cycle"
+        },
+        "eol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eol"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "newest_supported": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Newest Supported"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "product": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Product"
+        },
+        "recommended": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recommended"
+        },
+        "status": {
+          "description": "supported | DUE | EOL | MANUAL | UNKNOWN",
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "status"
+      ],
+      "title": "ResourceAdvice",
       "type": "object"
     },
     "Runtime": {
@@ -867,6 +1317,25 @@
       ],
       "title": "Severity",
       "type": "string"
+    },
+    "Skipped": {
+      "description": "A version `advise` looked at and did not recommend, with the rule it failed.",
+      "properties": {
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "reason"
+      ],
+      "title": "Skipped",
+      "type": "object"
     },
     "SourceInfo": {
       "properties": {
@@ -978,6 +1447,14 @@
   },
   "$id": "https://github.com/atulgote/vulniproof/schemas/findings-v1.schema.json",
   "properties": {
+    "advice": {
+      "description": "recommended versions (§4d, advise)",
+      "items": {
+        "$ref": "#/$defs/Advice"
+      },
+      "title": "Advice",
+      "type": "array"
+    },
     "components": {
       "items": {
         "$ref": "#/$defs/Component"
@@ -1041,6 +1518,22 @@
         }
       ],
       "default": null
+    },
+    "python_readiness": {
+      "description": "newer Pythons (§4d, advise)",
+      "items": {
+        "$ref": "#/$defs/PythonReadiness"
+      },
+      "title": "Python Readiness",
+      "type": "array"
+    },
+    "resources": {
+      "description": "matrix resources (§4d, advise)",
+      "items": {
+        "$ref": "#/$defs/ResourceAdvice"
+      },
+      "title": "Resources",
+      "type": "array"
     },
     "root": {
       "description": "what was scanned, as given on the command line",

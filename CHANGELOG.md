@@ -5,6 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- `vulniproof advise` (online; changes nothing): for each vulnerable package in each place, the smallest safe
+  step: the lowest version above the installed one that supports the project's Python (`Requires-Python`),
+  has a wheel for its Python and platform, has no known advisory (OSV, all of them), is not yanked or a
+  pre-release, stays inside the matrix hold, and is accepted by the installed packages that need it and finds
+  what it needs, or names the packages that must move with it ("also move"). The newest safe version is the
+  alternative; skipped versions say why. The version rules and advisories are checked on every newer release,
+  so a clean release after dozens of affected ones is found. pip's resolver proves each place's whole set
+  installs together (`pip install --dry-run --only-binary :all:` for the project's Python and platform;
+  `--no-resolve` skips it); when it does not, halving the set finds the changes that do not install (at most 16
+  more pip runs). Python upgrade readiness: each newer supported Python against every installed package. Matrix file:
+  `[holds]` and `[resources.<name>]` (version, endoflife.date product, `needs` on the other resources from
+  the vendors' documentation): end of life and the next version every need accepts. `--python`,
+  `--platform`, `--write-matrix` (a draft matrix: groups found, not finalized, never overwrites). Markdown
+  "Recommended versions", SARIF message, JSON `advice`, `python_readiness`, `resources` (schema `findings/v1`:
+  fields added only). It proves declared compatibility and that the set installs, not that the application
+  behaves the same; the report says so.
 - The compatibility matrix in force (`vulniproof-matrix.toml`, or `--matrix FILE`): groups of packages that
   move together, `finalized` and `review_by`. Findings in one group are one fix step, named on it. The report
   opens with "Matrix in force" (path, hash with line endings ignored, dates); a matrix that is not finalized

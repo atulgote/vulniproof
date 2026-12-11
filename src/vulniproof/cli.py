@@ -10,7 +10,7 @@ import re
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__, deps, horizon, install
+from vulniproof import __version__, advise, compat, deps, horizon, install
 from vulniproof import decisions as records
 from vulniproof import policy as policy_engine
 from vulniproof.ai import a1, local
@@ -115,6 +115,43 @@ def build_parser() -> argparse.ArgumentParser:
     scan = sub.add_parser("scan", help="scan a project folder, a requirement / lock file or a virtual environment")
     scan.add_argument("paths", nargs="*", default=["."], metavar="PATH")
     common(scan)
+    adv = sub.add_parser(
+        "advise",
+        help="scan, then recommend the version to move each vulnerable package to (online)",
+        description="Scans like 'scan', then recommends for each vulnerable package the smallest safe step: the lowest "
+        "version above the installed one that supports the project's Python, has a wheel for its platform, has no "
+        "known advisory, stays in the matrix holds, and fits what needs it and what it needs (else it names what must "
+        "move with it). The newest safe version is the alternative. pip's resolver then proves each place's whole "
+        "set installs together (nothing is installed). Also: each newer supported Python checked against every "
+        "package, the matrix resources (end of life, next version that fits the others' needs), and a draft matrix. "
+        "It proves the versions are declared compatible and install together, not that the application behaves the "
+        "same: run the project's tests on the new set.",
+    )
+    adv.add_argument("paths", nargs="*", default=["."], metavar="PATH")
+    common(adv)
+    adv.add_argument(
+        "--python",
+        metavar="X.Y[.Z]",
+        default=None,
+        help="the Python the project runs on (default: a virtual environment's pyvenv.cfg, else vulniproof's own)",
+    )
+    adv.add_argument(
+        "--platform",
+        default=None,
+        metavar="NAME",
+        help=f"the platform the project runs on, for the wheel rule and the proof: {', '.join(compat.NAMED)}, or an "
+        "exact manylinux_2_N_<arch> tag (default: this machine)",
+    )
+    adv.add_argument(
+        "--no-resolve", action="store_true", help="skip pip's proof that each place's set installs together"
+    )
+    adv.add_argument(
+        "--write-matrix",
+        metavar="FILE",
+        default=None,
+        help="write a draft compatibility matrix (the groups found + the matrix in force) to FILE, which must not "
+        "exist yet; it is not finalized: check it, then set finalized and review_by",
+    )
     check = sub.add_parser(
         "check", help="check requirement files or 'name==version' strings before anything is installed"
     )
@@ -208,6 +245,15 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
             print(f"vulniproof: error: {err}", file=sys.stderr)
         return EXIT_ERROR if result.errors else EXIT_OK
     reports = _reports(args, parser)  # usage errors before any look-up
+    if args.command == "advise":
+        if args.python is not None and not re.fullmatch(r"3\.\d{1,2}(\.\d{1,3})?", args.python):
+            parser.error(f"--python {args.python!r}: give a Python 3 version as X.Y or X.Y.Z, e.g. 3.11")
+        try:
+            compat.platform(args.platform)
+        except compat.PlatformError as exc:
+            parser.error(str(exc))
+        if args.write_matrix and os.path.exists(args.write_matrix):
+            parser.error(f"--write-matrix {args.write_matrix}: the file exists (vulniproof never overwrites a matrix)")
     today = dt.datetime.now(dt.UTC).date()
     matrix_path = args.matrix or os.path.join(root, horizon.MATRIX_FILE)
     matrix = None
@@ -218,8 +264,8 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
             print(f"vulniproof: error: {exc}", file=sys.stderr)
             return EXIT_ERROR
     fail_on = args.fail_on or cfg.policy.fail_on
-    ai_files = args.command == "scan" and cfg.ai.file_checks and not args.no_ai
-    if args.command == "scan":
+    ai_files = args.command in ("scan", "advise") and cfg.ai.file_checks and not args.no_ai
+    if args.command in ("scan", "advise"):
         result = collect(list(args.paths), [*cfg.exclude, *args.exclude], ai=ai_files)
     else:
         files = [i for i in args.items if not _is_spec(i)]
@@ -258,6 +304,13 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         horizon.lookup(result, client, list(getattr(args, "paths", None) or ["."]), today)
     result.matrix = matrix
     deps.analyze(result)  # dependency context + fix order (+ matrix groups); changes no finding or policy result
+    if args.command == "advise" and not result.errors:
+        opts = advise.Options(
+            today=today, python=args.python, platform=args.platform, resolve=not args.no_resolve, roots=list(args.paths)
+        )
+        advise.run(result, client, opts)
+        if args.write_matrix:
+            _write(advise.draft_matrix(result, today), args.write_matrix)
     for fmt, path in reports:
         _write(RENDER[fmt](result), path)
     for err in result.errors:

@@ -21,10 +21,11 @@ import os
 import tomllib
 from typing import Any
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from vulniproof.http import HttpClient
-from vulniproof.model import Horizon, MatrixGroup, MatrixInfo, Runtime, ScanResult, SourceInfo
+from vulniproof.model import Horizon, MatrixGroup, MatrixInfo, MatrixResource, Runtime, ScanResult, SourceInfo
 from vulniproof.names import normalize
 
 MATRIX_FILE = "vulniproof-matrix.toml"
@@ -62,9 +63,11 @@ def load_matrix(path: str, today: dt.date) -> MatrixInfo:
         data: dict[str, Any] = tomllib.loads(raw.decode("utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise MatrixError(f"{path}: {exc}") from exc
-    unknown = set(data) - {"finalized", "review_by", "groups"}
+    unknown = set(data) - {"finalized", "review_by", "groups", "holds", "resources"}
     if unknown:
-        raise MatrixError(f"{path}: unknown key(s) {', '.join(sorted(unknown))} (finalized, review_by, groups)")
+        raise MatrixError(
+            f"{path}: unknown key(s) {', '.join(sorted(unknown))} (finalized, review_by, groups, holds, resources)"
+        )
     finalized, review_by = _date(data.get("finalized"), "finalized"), _date(data.get("review_by"), "review_by")
     groups: dict[str, MatrixGroup] = {}
     table = data.get("groups", {})
@@ -79,6 +82,8 @@ def load_matrix(path: str, today: dt.date) -> MatrixInfo:
         if not isinstance(locs, list) or not all(isinstance(x, str) for x in locs):
             raise MatrixError(f"{path}: groups.{name}.locations: a list of paths is needed")
         groups[name] = MatrixGroup(packages=sorted({normalize(p) for p in pkgs}), locations=locs)
+    holds = _holds(path, data.get("holds", {}))
+    resources = _resources(path, data.get("resources", {}))
     not_ready = []
     if finalized is None:
         not_ready.append("not finalized: the owner has not accepted the matrix (set `finalized` when done)")
@@ -95,7 +100,67 @@ def load_matrix(path: str, today: dt.date) -> MatrixInfo:
         ready=not not_ready,
         not_ready=not_ready,
         groups=groups,
+        holds=holds,
+        resources=resources,
     )
+
+
+def _range(path: str, key: str, value: object) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise MatrixError(f'{path}: {key}: a version range is needed, e.g. "<2" or ">=14,<18"')
+    try:
+        SpecifierSet(value)
+    except InvalidSpecifier as exc:
+        raise MatrixError(f"{path}: {key}: not a version range: {value!r}") from exc
+    return value.strip()
+
+
+def _holds(path: str, table: object) -> dict[str, str]:
+    """[holds]: package = "range" the owner keeps it in (advise recommends nothing outside it)."""
+    if not isinstance(table, dict):
+        raise MatrixError(f'{path}: [holds] must be a table of package = "range"')
+    return {normalize(name): _range(path, f"holds.{name}", value) for name, value in table.items()}
+
+
+def _resources(path: str, table: object) -> dict[str, MatrixResource]:
+    """[resources.<name>]: version, product (endoflife.date), needs = {other = "range"}, note."""
+    if not isinstance(table, dict):
+        raise MatrixError(f"{path}: [resources] must be a table of resources")
+    out: dict[str, MatrixResource] = {}
+    for name, r in table.items():
+        where = f"resources.{name}"
+        if not isinstance(r, dict) or set(r) - {"version", "product", "needs", "note"}:
+            raise MatrixError(f"{path}: {where}: only 'version', 'product', 'needs' and 'note' are allowed")
+        version, product, note = r.get("version"), r.get("product"), r.get("note", "")
+        if not isinstance(version, str) or not version.strip():
+            raise MatrixError(f"{path}: {where}.version: the version in use is needed (a string)")
+        if product is not None and (not isinstance(product, str) or not product.strip()):
+            raise MatrixError(f"{path}: {where}.product: an endoflife.date product id is needed, e.g. postgresql")
+        if not isinstance(note, str):
+            raise MatrixError(f"{path}: {where}.note: text is needed")
+        needs = r.get("needs", {})
+        if not isinstance(needs, dict):
+            raise MatrixError(f'{path}: {where}.needs: a table of resource = "range" is needed')
+        out[name] = MatrixResource(
+            version=version.strip(),
+            product=product.strip() if isinstance(product, str) else None,
+            needs={other: _range(path, f"{where}.needs.{other}", value) for other, value in needs.items()},
+            note=note,
+        )
+    for name, r in out.items():
+        for other in r.needs:
+            if other not in out:
+                raise MatrixError(f"{path}: resources.{name}.needs.{other}: no resource named {other!r} in the matrix")
+    return out
+
+
+def group_names(matrix: MatrixInfo | None, location: str, package: str) -> list[str]:
+    """The groups that apply at a location and hold the package (its members move in the same step)."""
+    if matrix is None:
+        return []
+    return [
+        n for n, g in matrix.groups.items() if package in g.packages and (not g.locations or location in g.locations)
+    ]
 
 
 def group_sets(matrix: MatrixInfo | None, location: str) -> list[list[str]]:
@@ -154,6 +219,12 @@ def line_status(doc: dict[str, Any], version: str, today: dt.date, stale_after: 
 def venv_python(path: str) -> str | None:
     """The Python release cycle (3.11) of a virtual environment, from its pyvenv.cfg (venv: version; virtualenv:
     version_info). Read as text; the environment's Python is never run."""
+    full = venv_python_full(path)
+    return ".".join(full.split(".")[:2]) if full else None
+
+
+def venv_python_full(path: str) -> str | None:
+    """The environment's Python as major.minor[.micro] (3.11.9), from pyvenv.cfg; None: not stated."""
     cp = configparser.ConfigParser()
     try:
         with open(os.path.join(path, "pyvenv.cfg"), encoding="utf-8") as fh:
@@ -162,7 +233,10 @@ def venv_python(path: str) -> str | None:
         return None
     raw = cp.get("v", "version", fallback=None) or cp.get("v", "version_info", fallback=None)
     parts = (raw or "").strip().split(".")
-    return f"{parts[0]}.{parts[1]}" if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit() else None
+    if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        return None
+    micro = parts[2] if len(parts) > 2 and parts[2].isdigit() else None
+    return ".".join([parts[0], parts[1], *([micro] if micro else [])])
 
 
 def _day(value: object) -> dt.date | None:

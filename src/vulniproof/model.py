@@ -129,6 +129,17 @@ class MatrixGroup(BaseModel):
     locations: list[str] = Field(default_factory=list, description="where the group applies; empty: everywhere")
 
 
+class MatrixResource(BaseModel):
+    """A resource the project runs on that is not a Python package (a database, a container image, Node, a cluster):
+    its version, its endoflife.date product, and what it needs of the other resources, as the owner took it from the
+    vendors' documentation (`advise` checks every next version against these; it never invents one)."""
+
+    version: str
+    product: str | None = Field(None, description="endoflife.date product id, e.g. postgresql; None: checked by hand")
+    needs: dict[str, str] = Field(default_factory=dict, description="other resource -> version range, e.g. >=14,<18")
+    note: str = ""
+
+
 class MatrixInfo(BaseModel):
     """The compatibility matrix in force (`vulniproof-matrix.toml`, architecture §4c, added in 0.1.0): finished before
     any fix runs. `ready` False: the fix order is not a plan to act on until the owner finishes or reviews it."""
@@ -141,6 +152,90 @@ class MatrixInfo(BaseModel):
     ready: bool
     not_ready: list[str] = Field(default_factory=list, description="why it is not ready")
     groups: dict[str, MatrixGroup] = Field(default_factory=dict)
+    holds: dict[str, str] = Field(
+        default_factory=dict, description="package -> version range the owner keeps it in (`advise` stays inside)"
+    )
+    resources: dict[str, MatrixResource] = Field(default_factory=dict)
+
+
+class Skipped(BaseModel):
+    """A version `advise` looked at and did not recommend, with the rule it failed."""
+
+    version: str
+    reason: str
+
+
+class AlsoMove(BaseModel):
+    """Another package that must change with the recommended version (§4d)."""
+
+    package: str
+    version: str = Field(description="installed now")
+    to: str
+    reason: str
+
+
+class Advice(BaseModel):
+    """The version `advise` recommends for one vulnerable package in one place (architecture §4d, added in 0.1.0).
+
+    `recommended` is the smallest safe step: the lowest version above the installed one that has no known advisory and
+    passes every rule (Python, wheel, what needs it, what it needs, matrix holds). `newest_safe` passes the same rules.
+    `proof` is pip's resolver on the whole set (installs nothing): it shows the versions install together, not that the
+    application behaves the same; only the project's own tests show that."""
+
+    location: str
+    package: str
+    version: str
+    findings: list[str] = Field(default_factory=list, description="advisory ids it closes")
+    python: str | None = Field(None, description="the Python the rules used, e.g. 3.11.9")
+    platform: str = Field("", description="the platform the wheel rule used")
+    status: str = Field(description="RECOMMENDED | BLOCKED | NO FIX | REMOVE | UNKNOWN")
+    recommended: str | None = None
+    change: str | None = Field(None, description="patch | minor | MAJOR (from the installed version)")
+    newest_safe: str | None = None
+    also_move: list[AlsoMove] = Field(default_factory=list)
+    groups: list[str] = Field(default_factory=list, description="matrix groups: their members move in the same step")
+    line: str | None = Field(None, description="release-line status of the recommended version (§4c)")
+    proof: str = Field("not run", description="yes | no | not known | not run")
+    proof_note: str = ""
+    skipped: list[Skipped] = Field(default_factory=list, description="lower versions and why not (at most 20)")
+    notes: list[str] = Field(default_factory=list)
+
+
+class PythonOption(BaseModel):
+    """One newer Python release cycle, checked against every installed package (§4d)."""
+
+    version: str = Field(description="release cycle, e.g. 3.13")
+    eol: str | None = None
+    ready: bool
+    as_is: int = Field(0, description="packages whose installed version already supports it")
+    upgrades: list[str] = Field(default_factory=list, description="'name installed -> version' needed for it")
+    blockers: list[str] = Field(default_factory=list, description="'name: why' with no release for it")
+    unknown: list[str] = Field(default_factory=list, description="not on PyPI: not checked")
+
+
+class PythonReadiness(BaseModel):
+    location: str
+    current: str = Field(description="the environment's Python")
+    eol: str | None = None
+    options: list[PythonOption] = Field(default_factory=list)
+    recommended: str | None = Field(None, description="the newest supported Python every package is ready for")
+    note: str = ""
+
+
+class ResourceAdvice(BaseModel):
+    """A non-Python resource from the matrix (§4d): end of life, and the next version that every declared need of the
+    other resources accepts."""
+
+    name: str
+    version: str
+    product: str | None = None
+    cycle: str | None = None
+    eol: str | None = None
+    status: str = Field(description="supported | DUE | EOL | MANUAL | UNKNOWN")
+    recommended: str | None = None
+    newest_supported: str | None = None
+    blocked_by: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
 class Finding(BaseModel):
@@ -277,6 +372,9 @@ class ScanResult(BaseModel):
     fix_order: list[FixStep] = Field(default_factory=list, description="the order to fix findings in (§4b)")
     matrix: MatrixInfo | None = Field(None, description="the compatibility matrix in force (§4c)")
     runtimes: list[Runtime] = Field(default_factory=list, description="runtime end of life (§4c, --horizon)")
+    advice: list[Advice] = Field(default_factory=list, description="recommended versions (§4d, advise)")
+    python_readiness: list[PythonReadiness] = Field(default_factory=list, description="newer Pythons (§4d, advise)")
+    resources: list[ResourceAdvice] = Field(default_factory=list, description="matrix resources (§4d, advise)")
     # location -> package -> {"version", "requires"}: installed metadata of venv targets, for the dependency context.
     # Private: neither in the JSON nor in the schema.
     _graph: dict[str, dict[str, dict[str, object]]] = PrivateAttr(default_factory=dict)
