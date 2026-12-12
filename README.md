@@ -21,9 +21,10 @@ Every run is saved in the project, in `vulniproof/runs/` (readable report, full 
 branch and commit, a detailed log), so each project keeps its own history and the evidence of a fix travels
 with the code: [the project folder](https://github.com/atulgote/vulniproof/blob/main/docs/project-folder.md).
 
-> **Status: release candidate.** `0.1.0rc2` has everything planned for `0.1.0`: scanning, the policy gate,
-> SBOM output, the install guard, recommended versions (`advise`), the dependency context and fix order, and
-> the AI checks A1 and A3-A6. The first full release, `0.1.0`, is planned for **16 December 2026**.
+> **Status: release candidate.** `0.1.0rc3` has everything planned for `0.1.0`: scanning, the policy gate,
+> SBOM output, the install guard, recommended versions (`advise`), the dependency context and fix order, the
+> AI checks A1 and A3-A6, the project folder `vulniproof/` with `init`, and progress on screen. The first full
+> release, `0.1.0`, is planned for **16 December 2026**.
 
 ## What 0.1.0 will do
 
