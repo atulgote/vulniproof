@@ -14,6 +14,13 @@ SKIP_DIRS = {
 }  # fmt: skip
 
 
+def is_store(path: str) -> bool:
+    """vulniproof's own project folder (architecture AD-22): never scanned."""
+    return os.path.basename(path) == "vulniproof" and (
+        os.path.isfile(os.path.join(path, "settings.toml")) or os.path.isdir(os.path.join(path, "runs"))
+    )
+
+
 def kind_of_file(name: str) -> str | None:
     if name == "pyproject.toml":
         return "pyproject"
@@ -38,7 +45,12 @@ def discover(path: str, exclude: list[str] | None = None) -> list[tuple[str, str
         keep = []
         for d in sorted(dirnames):
             full = os.path.join(dirpath, d)
-            if d in SKIP_DIRS or os.path.islink(full) or os.path.normcase(os.path.normpath(full)) in skip:
+            if (
+                d in SKIP_DIRS
+                or os.path.islink(full)
+                or os.path.normcase(os.path.normpath(full)) in skip
+                or is_store(full)
+            ):
                 continue
             if venv.is_venv(full):
                 found.append(("venv", full))

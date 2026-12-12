@@ -27,3 +27,10 @@ def project(tmp_path: Path) -> Path:
     from projects import make_app
 
     return make_app(tmp_path / "sample")
+
+
+@pytest.fixture(autouse=True)
+def _no_project_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests do not save runs in a vulniproof/ folder (it would land in this repository); the store tests turn it
+    back on with monkeypatch.delenv."""
+    monkeypatch.setenv("VULNIPROOF_NO_STORE", "1")

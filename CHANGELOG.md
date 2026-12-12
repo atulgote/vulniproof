@@ -5,7 +5,39 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
-Nothing yet.
+From the first test on another project (T1): every project now keeps its own history in a `vulniproof/` folder,
+and vulniproof says what it is doing while it runs.
+
+- **Project folder `vulniproof/`** at the project root (the git top level of the first path): `scan` and
+  `advise` save every run in `vulniproof/runs/<UTC date-time>_<command>_<branch>_<commit>/` with the Markdown
+  and JSON reports, `vulniproof.log` and `run.json` (schema `vulniproof-run/v1`, shipped as
+  `schemas/run-v1.schema.json`: tool version, command, start and end, branch, full commit, uncommitted changes,
+  the main branch and `origin/<main>`, the values used, exit code, counts and a compact list of findings). The
+  folder is never scanned itself. `--no-store` (or `VULNIPROOF_NO_STORE=1`) saves nothing; `--store DIR` sets
+  the project root. `check` and `sbom` do not save. Guide: `docs/project-folder.md`.
+- **`vulniproof init`**: asks for the main branch, the Python and platform the project runs on, the test command
+  and what is committed, and writes `vulniproof/settings.toml`, `vulniproof/README.md` and
+  `vulniproof/.gitignore`. Without a terminal, or with `--yes`, the flags answer. The commit choice `records`
+  (default) commits the readable reports, `run.json`, settings, matrix and decisions, and leaves the raw JSON and
+  logs on the machine; `all` and `none` are the alternatives. The project's own `.gitignore` is never changed.
+- **Settings as ground truth:** new `[project]` (`main_branch`, `python`, `platform`, `test_command`) and
+  `[store]` (`commit`) tables. `advise` uses `python` and `platform` instead of assuming its own Python and this
+  machine (`--python` / `--platform` override for one run); every run records the values it used. Settings are
+  read from `vulniproof/settings.toml`, then `vulniproof.toml`, then `pyproject.toml`, in the scanned folder and
+  then at the project root. The first run writes default settings only when the project has none.
+- **Matrix and decisions in the folder:** `vulniproof/matrix.toml` and `vulniproof/decisions.json` (the install
+  guard writes there). The rc1 / rc2 files `vulniproof-matrix.toml` and `vulniproof-decisions.json` are still
+  read while the new ones do not exist.
+- **Progress and summary** on stderr (stdout keeps only a report): each step, every place read with its package
+  count, each package `advise` looks at and pip's proof, a "still working" line every 15 seconds during a long
+  wait; at the end the totals, the saved run folder, every report path, what to read first and what the exit
+  code means. `-q` shows only errors, `-v` adds detail, `--log FILE` writes the log there too. No secret value
+  reaches the screen or a log.
+- **Fixed:** a Windows path in the Markdown report showed `&#92;` instead of a backslash (inline code spans are
+  now written as code, not escaped as table text).
+- **Fixed:** when pip's proof could not run because a package is published as source only (for example pyspark),
+  the report said the environment did not resolve; it now names the package without a wheel and says why.
+- The pre-commit scan hook runs with `--no-store`, so a push leaves no new files.
 
 ## 0.1.0rc2 (release candidate; date set when the maintainer tags it)
 

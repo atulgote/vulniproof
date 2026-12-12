@@ -318,7 +318,7 @@
             }
           ],
           "default": null,
-          "description": "record (vulniproof-decisions.json) | published",
+          "description": "record (vulniproof/decisions.json) | published",
           "title": "Clock Source"
         },
         "clock_start": {
@@ -777,7 +777,7 @@
       "type": "object"
     },
     "MatrixInfo": {
-      "description": "The compatibility matrix in force (`vulniproof-matrix.toml`, architecture §4c, added in 0.1.0): finished before\nany fix runs. `ready` False: the fix order is not a plan to act on until the owner finishes or reviews it.",
+      "description": "The compatibility matrix in force (`vulniproof/matrix.toml`, architecture §4c, added in 0.1.0): finished before\nany fix runs. `ready` False: the fix order is not a plan to act on until the owner finishes or reviews it.",
       "properties": {
         "days_to_review": {
           "anyOf": [

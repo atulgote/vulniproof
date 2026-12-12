@@ -433,6 +433,22 @@ def test_proof_not_known_when_the_installed_set_does_not_resolve_either() -> Non
     assert a.proof == "not known" and "as installed does not resolve either" in a.proof_note
 
 
+def test_proof_names_a_package_without_a_wheel() -> None:
+    """T1 finding F3 (healthcare-delta-project, pyspark): a source-only package makes the proof impossible; the note
+    says so instead of blaming the environment."""
+    a = rec("lib", "1.0", "1.2")
+
+    def source_only(cmd: list[str]) -> tuple[int, str]:
+        return 1, (
+            "ERROR: Could not find a version that satisfies the requirement spark<3.6.0,>=3.5.0 (from versions: none)\n"
+            "ERROR: No matching distribution found for spark<3.6.0,>=3.5.0\n"
+        )
+
+    advise.prove(where({"lib": "1.0", "spark": "3.5.1"}), [a], proof_world().facts(), source_only)
+    assert a.proof == "not known" and "no wheel for spark" in a.proof_note and "never builds" in a.proof_note
+    assert "does not resolve either" not in a.proof_note
+
+
 def test_proof_not_run_without_pip() -> None:
     a = rec("lib", "1.0", "1.2")
     advise.prove(where({"lib": "1.0"}), [a], proof_world().facts(), FakePip(missing=True))

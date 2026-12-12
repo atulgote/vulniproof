@@ -24,6 +24,17 @@ def _cell(text: str) -> str:
     return text.replace("|", r"\|").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _code(text: str) -> str:
+    """Text as an inline code span outside a table (a path, a package name): shown exactly as written. Markdown
+    decodes no escape inside a code span, so only line breaks are removed and the fence is longer than any run of
+    backticks in the text (CommonMark 6.1)."""
+    text = _CONTROL.sub(" ", text)
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") or (text.startswith(" ") and text.endswith(" ")) else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
 def _deadline(f: Finding) -> str:
     text = {
         "remove-now": "now",
@@ -77,9 +88,9 @@ def _fix_order(result: ScanResult) -> list[str]:
                 who = f"{r.package} {r.version} needs {r.limit}"
                 blocked.setdefault((f.package, f.version, who), set()).add(f.next_fix)
         if f.dependencies.also_at:
-            also.add(f"- `{_cell(f.package)}` {_cell(f.version)}: also at {_cell('; '.join(f.dependencies.also_at))}")
+            also.add(f"- {_code(f.package)} {_cell(f.version)}: also at {_cell('; '.join(f.dependencies.also_at))}")
     notes = sorted(
-        f"- `{_cell(pkg)}` {_cell(ver)}: blocked, {_cell(who)} (fix {_cell(', '.join(sorted(fixes, key=_vkey)))})"
+        f"- {_code(pkg)} {_cell(ver)}: blocked, {_cell(who)} (fix {_cell(', '.join(sorted(fixes, key=_vkey)))})"
         for (pkg, ver, who), fixes in blocked.items()
     ) + sorted(also)
     if notes:
@@ -97,8 +108,7 @@ def _matrix(result: ScanResult) -> list[str]:
     lines = [
         "## Matrix in force: " + ("ready" if m.ready else "**NOT READY**"),
         "",
-        f"`{_cell(m.path)}`, sha256 `{m.sha256[:16]}`, finalized {m.finalized or 'no'}, {when}, "
-        f"{len(m.groups)} group(s)",
+        f"{_code(m.path)}, sha256 `{m.sha256[:16]}`, finalized {m.finalized or 'no'}, {when}, {len(m.groups)} group(s)",
         "",
     ]
     if not m.ready:
@@ -190,7 +200,7 @@ def _advice(result: ScanResult) -> list[str]:
         if shown:
             lines += ["Lower versions not recommended:", ""]
             lines += [
-                f"- `{_cell(a.package)}` ({_cell(a.location)}): "
+                f"- {_code(a.package)} ({_cell(a.location)}): "
                 + "; ".join(f"{_cell(s.version)} {_cell(s.reason)}" for s in a.skipped[:5])
                 + (f" (+{len(a.skipped) - 5} more)" if len(a.skipped) > 5 else "")
                 for a in shown
@@ -238,7 +248,7 @@ def render(result: ScanResult) -> str:
     lines = [
         f"# vulniproof report ({result.generated_at})",
         "",
-        f"Scanned: `{_cell(result.root)}`, {len(result.targets)} target(s), {len(result.components)} component(s)",
+        f"Scanned: {_code(result.root)}, {len(result.targets)} target(s), {len(result.components)} component(s)",
         "",
         "| Critical | High | Medium | Low | Unknown | In CISA KEV | Malicious |",
         "| --- | --- | --- | --- | --- | --- | --- |",
@@ -261,7 +271,7 @@ def render(result: ScanResult) -> str:
             f"## Policy: {verdict}",
             "",
             f"fail_on `{pol.fail_on}`, date {pol.today}"
-            + (f", records `{_cell(pol.decisions_file)}`" if pol.decisions_file else ""),
+            + (f", records {_code(pol.decisions_file)}" if pol.decisions_file else ""),
             "",
         ]
         lines += [f"- {_cell(r)}" for r in pol.reasons]
@@ -316,7 +326,7 @@ def render(result: ScanResult) -> str:
         lines.append("")
     if result.unchecked:
         lines += ["## Not checked", ""]
-        lines += [f"- `{_cell(u.name)}` in {_cell(u.location)}: {_cell(u.reason)}" for u in result.unchecked] + [""]
+        lines += [f"- {_code(u.name)} in {_cell(u.location)}: {_cell(u.reason)}" for u in result.unchecked] + [""]
     unknown = counts[Severity.UNKNOWN.value]
     if unknown:
         lines += [

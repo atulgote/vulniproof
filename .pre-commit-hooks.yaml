@@ -18,7 +18,7 @@
 - id: vulniproof-scan
   name: vulniproof scan (whole project)
   description: Scan the project folder; includes the AI checks on code, notebooks, model files and .env files.
-  entry: vulniproof scan .
+  entry: vulniproof scan . --no-store
   language: python
   pass_filenames: false
   always_run: true

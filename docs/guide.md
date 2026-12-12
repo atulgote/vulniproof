@@ -7,6 +7,7 @@ library, or an older project that has never been checked. The [command reference
 - [Install](#install)
 - [Where you are](#where-you-are): [no project yet](#no-project-yet-choosing-a-library) ·
   [new project](#a-new-project) · [adding a library](#adding-a-library) · [older project](#an-older-project)
+- [The project folder `vulniproof/`](project-folder.md): where every run, the matrix and your answers are kept
 - [Reading the report](#reading-the-report)
 - [Commands](#commands) · [Settings](#settings) · [CI](#ci) · [pre-commit](#pre-commit)
 - [Network, privacy and offline use](#network-privacy-and-offline-use)
@@ -28,6 +29,17 @@ allow` (uv).
 
 A tool installed with pipx or uv still checks and installs into the project you are working in: `vulniproof
 install` uses the activated virtual environment (`VIRTUAL_ENV`).
+
+### The project folder
+
+`scan` and `advise` save every run in **`vulniproof/` at the root of the project** (the git top level): the
+reports, a detailed log and `run.json` (branch, commit, what was found). Your answers about the project
+(main branch, Python, platform, test command, what is committed) go in `vulniproof/settings.toml`, asked
+once by `vulniproof init`. The whole cycle (baseline on main, fix on a branch, evidence, verify after the
+merge) is in [project-folder.md](project-folder.md). `--no-store` runs without saving.
+
+While it runs, vulniproof shows each step on stderr, and at the end the totals, every report path, what to
+read first and what the exit code means (`-q` for errors only, `-v` for more).
 
 ## Where you are
 
@@ -59,7 +71,7 @@ package. Give a version: `vulniproof check requests` is read as a file name.
    decision. It refuses a package reported **malicious** (exit 3) unless you name it with
    `--allow-malicious <name>`.
 
-2. Commit `vulniproof-decisions.json`. It records each finding you installed, with the date and your
+2. Commit `vulniproof/decisions.json`. It records each finding you installed, with the date and your
    `git config user.name` (never an e-mail address). A finding's deadline counts from that date.
 
 3. Add settings to `pyproject.toml` if the defaults do not suit you (see [Settings](#settings)). Most
@@ -91,7 +103,8 @@ The first scan of a project that has never been checked usually shows many findi
 Start with a picture, not a failure:
 
 ```bash
-vulniproof scan --fail-on none -o first-scan.md
+vulniproof init                       # once: your answers, the project folder
+vulniproof scan --fail-on none        # saved in vulniproof/runs/<date-time>_scan_<branch>_<commit>/
 ```
 
 `scan` with no path reads the current folder: requirement files, `pyproject.toml`, lock files, virtual
@@ -195,7 +208,7 @@ with findings it is tied to, `also_at`, `verdict`), and the result has `fix_orde
 ### The compatibility matrix
 
 Some packages only work at matching versions (`pydantic` with `pydantic-core`, `torch` with `torchvision`).
-Write them down once, in `vulniproof-matrix.toml` in the folder you scan (or pass `--matrix FILE`). Finish the
+Write them down once, in `vulniproof/matrix.toml` in the project (or pass `--matrix FILE`). Finish the
 matrix **before** you fix anything: a fix order made without it can split packages that must move together.
 
 ```toml
@@ -342,7 +355,7 @@ finalized**: check it, then set `finalized` and `review_by`. It never overwrites
 | 3 | `install` only: a package is reported malicious, so nothing was installed |
 
 The **fix receipt** (a before / after record per fix, with a way back) comes with the fix pipeline in a later
-version. In 0.1.0 the record is `vulniproof-decisions.json`.
+version. In 0.1.0 the record is `vulniproof/decisions.json`, and every run is kept in `vulniproof/runs/`.
 
 ## Commands
 
@@ -357,9 +370,26 @@ vulniproof scan --fail-on high           # exit 1 on High or Critical (and every
 vulniproof scan --no-enrich              # no CISA KEV, no EPSS
 vulniproof scan --no-ai                  # no A1 PyPI look-ups and no A3-A6 file checks
 vulniproof scan --nvd                    # NVD severity for findings that have none (slow, see below)
-vulniproof scan --matrix deps.toml       # the compatibility matrix (default: vulniproof-matrix.toml)
+vulniproof scan --matrix deps.toml       # the compatibility matrix (default: vulniproof/matrix.toml)
 vulniproof scan --horizon               # release line and runtime end of life (online)
+vulniproof scan --no-store               # do not save the run in vulniproof/ (VULNIPROOF_NO_STORE=1 does the same)
+vulniproof scan -q                       # only errors on the screen; -v: more detail; --log FILE: the log here too
 ```
+
+Each run is saved in `vulniproof/runs/<UTC date-time>_scan_<branch>_<commit>/`: `scan.md`, `scan.json`,
+`run.json`, `vulniproof.log` ([project-folder.md](project-folder.md)). The progress goes to stderr, so
+`--format json` on stdout stays clean.
+
+### init
+
+```bash
+vulniproof init                          # asks: main branch, Python, platform, test command, commit choice
+vulniproof init --yes --python 3.11 --platform linux-x86_64 --commit records   # no questions (CI, scripts)
+vulniproof init --force --commit none    # answer again
+```
+
+It writes `vulniproof/settings.toml` (the ground truth for every run), `vulniproof/README.md` and
+`vulniproof/.gitignore` (from the commit choice; the project's own `.gitignore` is not touched).
 
 ### advise
 
@@ -441,9 +471,24 @@ never disagree. `FILE` `-` means the terminal. With only `--report` options noth
 
 ## Settings
 
-Settings are read from `vulniproof.toml`, else from `[tool.vulniproof]` in `pyproject.toml`, in the folder you
-scan (the first path given, else the current folder). An unknown key is an error, so a typo cannot silently
-turn a check off. Every key is optional; the values below are the defaults.
+Settings are read from `vulniproof/settings.toml`, else `vulniproof.toml`, else `[tool.vulniproof]` in
+`pyproject.toml`: first in the folder you scan (the first path given, else the current folder), then at the
+project root. An unknown key is an error, so a typo cannot silently turn a check off. Every key is optional;
+the values below are the defaults.
+
+`vulniproof/settings.toml` (written by `vulniproof init`) holds your answers about the project, used by every
+run instead of a guess, and the same keys as below at the top level:
+
+```toml
+[project]
+main_branch = "main"         # the branch that holds the baseline scan
+python = ""                  # the Python the project runs on, e.g. "3.11" (advise; --python overrides)
+platform = ""                # where it runs, e.g. "linux-x86_64" (advise; --platform overrides)
+test_command = ""            # how the tests run: recorded for people and coding agents, never run
+
+[store]
+commit = "records"           # records | all | none: what of vulniproof/ is committed
+```
 
 ```toml
 [tool.vulniproof]
@@ -469,7 +514,7 @@ allow_files = []                 # glob patterns: A3-A6 results for these paths 
 In `vulniproof.toml` the same keys go at the top level (`exclude = ...`, `[policy]`, `[ai]`).
 
 **`fail_on = "deadline"`** fails on a finding past its deadline, a malicious package and an expired
-exception. A deadline counts from the date in `vulniproof-decisions.json`, else from the advisory's
+exception. A deadline counts from the date in `vulniproof/decisions.json`, else from the advisory's
 publication date. The default deadlines follow CISA (KEV: 14 days from the date CISA added it, BOD 22-01;
 Critical 15 and High 30 days, BOD 19-02). A severity (`high`, ...) fails on findings at least that bad; every
 malicious or KEV finding fails too. `none` never fails.
@@ -576,8 +621,11 @@ the same permissions as the recipe above.
 
 ```bash
 pipx install vulniproof
-vulniproof scan --format json -o vulniproof.json     # keep it as an artefact
+vulniproof scan --no-store --format json -o vulniproof.json     # keep it as an artefact
 ```
+
+A CI checkout is thrown away after the job: use `--no-store` and keep the report as an artefact, or upload
+`vulniproof/runs/` (see [project-folder.md](project-folder.md#7-in-ci)).
 
 The exit code is the gate: 0 passes, 1 is a policy failure, 2 means the result is not decided (treat it as a
 failure, and look at the errors in the report).
@@ -599,7 +647,8 @@ pre-commit install --hook-type pre-commit --hook-type pre-push
 pre-commit run vulniproof-scan --hook-stage manual     # run the folder scan now
 ```
 
-Both hooks use the network, and your `[tool.vulniproof]` policy decides whether they fail.
+Both hooks use the network, and your policy decides whether they fail. The hooks do not save runs in
+`vulniproof/` (`--no-store`), so a commit or push never leaves new files behind.
 
 ## Network, privacy and offline use
 
@@ -627,6 +676,10 @@ Each source's terms, and what vulniproof does to keep to them, are in [data-sour
 | `unpinned-model` | Pin `revision="<40-character commit>"` from the model page, or set `model_pinning = "off"`. |
 | "Version (lowest allowed)" | The file declares a range, so the lowest version it allows was checked. Pin a version, or use a lock file. |
 | "requests: does not exist (to check a package, give a version ...)" | `check` reads a bare word as a file name. Write `requests==2.32.5`. |
-| A setting has no effect | Settings come from the scanned folder (the first path). An unknown key is reported as an error. |
+| A setting has no effect | Settings come from `vulniproof/settings.toml`, `vulniproof.toml` or `pyproject.toml` in the scanned folder, then the project root; the first file found wins. An unknown key is reported as an error. |
+| "Python 3.12.6 assumed (vulniproof's own)" in advise | A requirement file does not say its Python: set `python` in `vulniproof/settings.toml` (`vulniproof init`) or give `--python`. |
+| Proof "not known", "pip found no wheel for ..." | The package is published as source only (e.g. pyspark) and vulniproof never builds a package. The recommendation itself still passed the version rules and the advisory check. |
+| A new `vulniproof/` folder appeared | `scan` and `advise` save each run there ([project-folder.md](project-folder.md)). Use `--no-store` for a run that must not write into the project. |
+| Nothing on the screen | You gave `-q`, or the screen output was redirected: it goes to stderr. The run log is `vulniproof.log` in the run folder. |
 
 Security problems in vulniproof itself: report them privately as described in [SECURITY.md](../SECURITY.md).

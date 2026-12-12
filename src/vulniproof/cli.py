@@ -10,20 +10,27 @@ import re
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__, advise, compat, deps, horizon, install
+from vulniproof import __version__, advise, compat, deps, horizon, install, progress, store
 from vulniproof import decisions as records
 from vulniproof import policy as policy_engine
 from vulniproof.ai import a1, local
-from vulniproof.config import DECISIONS_FILE, ConfigError
+from vulniproof.config import ConfigError, Project
 from vulniproof.config import load as load_config
 from vulniproof.http import HttpClient
+from vulniproof.model import PolicyResult, ScanResult
 from vulniproof.output import cyclonedx, jsonout, markdown, sarif
+from vulniproof.progress import LOG
 from vulniproof.scan import collect, collect_specs, evaluate
 from vulniproof.sources import nvd
 
 EXIT_OK, EXIT_POLICY, EXIT_ERROR = 0, 1, 2
 FAIL_ON = ["deadline", "none", "malicious", "kev", "critical", "high", "medium", "low", "any"]
 RENDER = {"markdown": markdown.render, "json": jsonout.render, "sarif": sarif.render, "cyclonedx": cyclonedx.render}
+EXIT_MEANING = {
+    EXIT_OK: "nothing breaks the policy",
+    EXIT_POLICY: "findings break the policy (see the report)",
+    EXIT_ERROR: "the run failed or was not complete: nothing was decided",
+}
 
 
 def _report_arg(value: str) -> tuple[str, str]:
@@ -96,7 +103,8 @@ def build_parser() -> argparse.ArgumentParser:
             metavar="FILE",
             default=None,
             help=f"the compatibility matrix: packages that move together, finalized / review_by dates (default: "
-            f"{horizon.MATRIX_FILE} in the scanned folder, if there is one). Groups tie their findings into one fix "
+            f"{store.FOLDER}/{store.MATRIX} in the project, else {horizon.MATRIX_FILE} in the scanned folder). Groups "
+            "tie their findings into one fix "
             "step; an unfinished or overdue matrix is marked NOT READY in the report",
         )
         p.add_argument(
@@ -111,10 +119,34 @@ def build_parser() -> argparse.ArgumentParser:
             help="skip the AI checks: A1 package names (PyPI look-ups) and, on scan, A3-A6 on code, notebooks, model "
             "files, .env files and service scripts",
         )
+        talk = p.add_mutually_exclusive_group()
+        talk.add_argument("-v", "--verbose", action="store_true", help="show file-level detail while it runs")
+        talk.add_argument("-q", "--quiet", action="store_true", help="show only errors while it runs")
+        p.add_argument("--log", metavar="FILE", default=None, help="also write the detailed run log to FILE")
 
-    scan = sub.add_parser("scan", help="scan a project folder, a requirement / lock file or a virtual environment")
+    def saved(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--no-store",
+            action="store_true",
+            help=f"do not save this run in the project folder {store.FOLDER}/ (a read-only audit, a repository you "
+            f"do not own; same as setting {store.NO_STORE_ENV}=1)",
+        )
+        p.add_argument(
+            "--store",
+            metavar="DIR",
+            default=None,
+            help=f"the project root that holds {store.FOLDER}/ (default: the git top level of the first PATH)",
+        )
+
+    scan = sub.add_parser(
+        "scan",
+        help="scan a project folder, a requirement / lock file or a virtual environment",
+        description=f"Scans and saves the run in the project folder {store.FOLDER}/ (runs/<date-time>_scan_<branch>_"
+        "<commit>/: scan.md, scan.json, run.json, vulniproof.log). Progress goes to stderr.",
+    )
     scan.add_argument("paths", nargs="*", default=["."], metavar="PATH")
     common(scan)
+    saved(scan)
     adv = sub.add_parser(
         "advise",
         help="scan, then recommend the version to move each vulnerable package to (online)",
@@ -129,18 +161,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     adv.add_argument("paths", nargs="*", default=["."], metavar="PATH")
     common(adv)
+    saved(adv)
     adv.add_argument(
         "--python",
         metavar="X.Y[.Z]",
         default=None,
-        help="the Python the project runs on (default: a virtual environment's pyvenv.cfg, else vulniproof's own)",
+        help="the Python the project runs on (default: python in vulniproof/settings.toml, else a virtual "
+        "environment's pyvenv.cfg, else vulniproof's own)",
     )
     adv.add_argument(
         "--platform",
         default=None,
         metavar="NAME",
         help=f"the platform the project runs on, for the wheel rule and the proof: {', '.join(compat.NAMED)}, or an "
-        "exact manylinux_2_N_<arch> tag (default: this machine)",
+        "exact manylinux_2_N_<arch> tag (default: platform in vulniproof/settings.toml, else this machine)",
     )
     adv.add_argument(
         "--no-resolve", action="store_true", help="skip pip's proof that each place's set installs together"
@@ -166,7 +200,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Same arguments as 'pip install'. Resolves with pip (wheels only, nothing installed), checks "
         "every package, shows the findings, then installs exactly the checked versions. It never refuses a "
         "package for a vulnerability; it refuses a package reported malicious (exit 3) unless you name it with "
-        "--allow-malicious. Findings are recorded in vulniproof-decisions.json.",
+        "--allow-malicious. Findings are recorded in vulniproof/decisions.json in the project.",
     )
     inst.add_argument(
         "--allow-malicious",
@@ -175,6 +209,27 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="install this one package even though it is reported malicious (one name per flag, no wildcard)",
     )
+    ini = sub.add_parser(
+        "init",
+        help=f"set up the project folder {store.FOLDER}/: asks for the main branch, Python, platform, test command "
+        "and what is committed",
+        description=f"Creates {store.FOLDER}/ at the project root with settings.toml (your answers: the ground truth "
+        "for every run), README.md and .gitignore (from the commit choice; the project's own .gitignore is not "
+        "touched). Asks on a terminal; the flags answer instead (with --yes nothing is asked).",
+    )
+    ini.add_argument("path", nargs="?", default=".", metavar="PATH", help="a folder of the project (default: here)")
+    ini.add_argument("--main-branch", default=None, metavar="NAME", help="the branch that holds the baseline")
+    ini.add_argument("--python", default=None, metavar="X.Y[.Z]", help="the Python the project runs on")
+    ini.add_argument("--platform", default=None, metavar="NAME", help=f"where it runs: {', '.join(compat.NAMED)}")
+    ini.add_argument("--test-command", default=None, metavar="CMD", help="how the project's tests run (recorded only)")
+    ini.add_argument(
+        "--commit",
+        choices=["records", "all", "none"],
+        default=None,
+        help="records (default: readable reports + run.json committed, raw JSON and logs not), all, or none",
+    )
+    ini.add_argument("--yes", "-y", action="store_true", help="ask nothing: flags, else the defaults")
+    ini.add_argument("--force", action="store_true", help="write settings.toml again even if you edited it")
     return parser
 
 
@@ -220,31 +275,56 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         if any(not n or "*" in n or "," in n for n in own.allow_malicious):
             parser.error("--allow-malicious takes one package name (no wildcard, no list)")
         try:
-            cfg, _ = load_config(".")
+            cfg, _ = load_config(".", store.project_root(["."]))
         except ConfigError as exc:
             print(f"vulniproof: error: {exc}", file=sys.stderr)
             return EXIT_ERROR
-        return install.run(pip_args, http=http or HttpClient(), allow_malicious=own.allow_malicious, ai=cfg.ai)
+        return install.run(
+            pip_args, http=http or HttpClient(), allow_malicious=own.allow_malicious, ai=cfg.ai,
+            root=store.project_root(["."]),
+        )  # fmt: skip
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return EXIT_OK
+    if args.command == "init":
+        return _init(args)
+    level = "quiet" if getattr(args, "quiet", False) else "verbose" if getattr(args, "verbose", False) else "normal"
+    progress.setup(level)
+    try:
+        return _command(args, parser, argv, http)
+    finally:
+        progress.close()
+
+
+def _command(
+    args: argparse.Namespace, parser: argparse.ArgumentParser, argv: list[str], http: HttpClient | None
+) -> int:
     paths = getattr(args, "paths", None)
     root = paths[0] if paths and os.path.isdir(paths[0]) else "."
+    proj = os.path.abspath(args.store) if getattr(args, "store", None) else store.project_root(list(paths or ["."]))
     try:
-        cfg, _ = load_config(root)
-        decisions_path = os.path.join(root, DECISIONS_FILE)
+        cfg, cfg_file = load_config(root, proj)
+        decisions_path = store.decisions_path(proj, root)
         known = records.load(decisions_path)
     except (ConfigError, records.DecisionsError) as exc:
-        print(f"vulniproof: error: {exc}", file=sys.stderr)
+        LOG.error("%s", exc)
         return EXIT_ERROR
     if args.command == "sbom":
         result = collect(list(args.paths), [*cfg.exclude, *args.exclude])
         _write(cyclonedx.render(result), args.output)
         for err in result.errors:
-            print(f"vulniproof: error: {err}", file=sys.stderr)
+            LOG.error("%s", err)
         return EXIT_ERROR if result.errors else EXIT_OK
     reports = _reports(args, parser)  # usage errors before any look-up
+    # the ground truth (settings.toml [project], AD-24); advise's flags override it for one run
+    python, platform = cfg.project.python or None, cfg.project.platform or None
+    if platform:
+        try:
+            compat.platform(platform)
+        except compat.PlatformError as exc:
+            LOG.error("%s: [project] platform: %s", cfg_file, exc)
+            return EXIT_ERROR
     if args.command == "advise":
         if args.python is not None and not re.fullmatch(r"3\.\d{1,2}(\.\d{1,3})?", args.python):
             parser.error(f"--python {args.python!r}: give a Python 3 version as X.Y or X.Y.Z, e.g. 3.11")
@@ -254,17 +334,54 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
             parser.error(str(exc))
         if args.write_matrix and os.path.exists(args.write_matrix):
             parser.error(f"--write-matrix {args.write_matrix}: the file exists (vulniproof never overwrites a matrix)")
+        python, platform = args.python or python, args.platform or platform
     today = dt.datetime.now(dt.UTC).date()
-    matrix_path = args.matrix or os.path.join(root, horizon.MATRIX_FILE)
+    run: store.Run | None = None
+    if args.command in ("scan", "advise") and not args.no_store and not store.disabled_by_env():
+        ground = store.GroundTruth(
+            main_branch=cfg.project.main_branch,
+            python=python,
+            platform=platform,
+            test_command=cfg.project.test_command or None,
+        )
+        settings = None
+        if cfg_file is None:  # no settings anywhere yet: write the defaults the user can edit (never over a file)
+            settings = store.settings_text(main_branch=store.default_main_branch(proj), automatic=True)
+        try:
+            run = store.start(proj, args.command, argv, ground, cfg.store.commit, settings)
+            progress.log_to(run.file("vulniproof.log"))
+        except (store.StoreError, OSError) as exc:
+            LOG.error("project folder: %s (use --no-store to run without saving)", exc)
+            return EXIT_ERROR
+    if args.log:
+        try:
+            progress.log_to(args.log)
+        except OSError as exc:
+            LOG.error("--log %s: %s", args.log, exc)
+            return EXIT_ERROR
+    LOG.info("vulniproof %s  %s  %s", __version__, args.command, " ".join(paths or getattr(args, "items", [])))
+    if run is not None:
+        _log_run_start(run, cfg_file)
+    matrix_path = args.matrix or store.matrix_path(proj, root)
     matrix = None
-    if args.matrix or os.path.isfile(matrix_path):
+    if matrix_path:
         try:
             matrix = horizon.load_matrix(matrix_path, today)
         except horizon.MatrixError as exc:
-            print(f"vulniproof: error: {exc}", file=sys.stderr)
-            return EXIT_ERROR
+            LOG.error("%s", exc)
+            return _finish(run, ScanResult(tool_version=__version__, generated_at="", root=root), EXIT_ERROR)
     fail_on = args.fail_on or cfg.policy.fail_on
     ai_files = args.command in ("scan", "advise") and cfg.ai.file_checks and not args.no_ai
+    lookalike = cfg.ai.lookalike_check and not args.no_ai
+    steps = _Steps(
+        ["reading files", "advisories"]
+        + (["package names (A1)"] if lookalike else [])
+        + (["file checks (A3-A6)"] if ai_files else [])
+        + ["policy"]
+        + (["support horizon"] if args.horizon else [])
+        + (["recommended versions"] if args.command == "advise" else [])
+    )
+    steps.next()
     if args.command in ("scan", "advise"):
         result = collect(list(args.paths), [*cfg.exclude, *args.exclude], ai=ai_files)
     else:
@@ -284,40 +401,280 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
             e + hint if e.endswith(": does not exist") and _NAME.match(e.removesuffix(": does not exist")) else e
             for e in result.errors
         ]
+    _log_places(result)
     client = http or HttpClient()
+    steps.next()
     if result.components:
         key = os.environ.get(nvd.KEY_ENV, "").strip() or None
         nvd_on = args.nvd or (cfg.nvd if cfg.nvd is not None else key is not None)
-        evaluate(result, client, enrich=cfg.enrich and not args.no_enrich, nvd_on=nvd_on, nvd_key=key)
-    if cfg.ai.lookalike_check and not args.no_ai and not result.errors:
-        a1.run(result, client, cfg.ai)
-    if ai_files and not result.errors:
-        local.run(result, list(args.paths), cfg.ai, [*cfg.exclude, *args.exclude])
+        with progress.waiting(f"looking up {len(result.components)} package versions"):
+            evaluate(result, client, enrich=cfg.enrich and not args.no_enrich, nvd_on=nvd_on, nvd_key=key)
+        LOG.info("      %d finding(s)", len(result.findings))
+        for src in result.sources:
+            LOG.debug("      source %s: %s %s", src.name, src.status, src.detail)
+    else:
+        LOG.info("      nothing to look up")
+    if lookalike:
+        steps.next()
+        if not result.errors:
+            before = len(result.issues)
+            with progress.waiting("checking package names on PyPI"):
+                a1.run(result, client, cfg.ai)
+            LOG.info("      %d result(s)", len(result.issues) - before)
+    if ai_files:
+        steps.next()
+        if not result.errors:
+            before = len(result.issues)
+            local.run(result, list(args.paths), cfg.ai, [*cfg.exclude, *args.exclude])
+            LOG.info("      code, notebooks, model files, .env files: %d result(s)", len(result.issues) - before)
+    steps.next()
     pol = policy_engine.apply(
         result,
         cfg,
         fail_on=fail_on,
         decisions=known,
-        decisions_file=DECISIONS_FILE if os.path.isfile(decisions_path) else None,
+        decisions_file=_shown(decisions_path, proj) if os.path.isfile(decisions_path) else None,
     )
-    if args.horizon and not result.errors:
-        horizon.lookup(result, client, list(getattr(args, "paths", None) or ["."]), today)
+    LOG.info("      %s", _policy_line(result, pol))
+    if args.horizon:
+        steps.next()
+        if not result.errors:
+            with progress.waiting("release lines on PyPI and Python end of life"):
+                horizon.lookup(result, client, list(getattr(args, "paths", None) or ["."]), today)
     result.matrix = matrix
     deps.analyze(result)  # dependency context + fix order (+ matrix groups); changes no finding or policy result
-    if args.command == "advise" and not result.errors:
-        opts = advise.Options(
-            today=today, python=args.python, platform=args.platform, resolve=not args.no_resolve, roots=list(args.paths)
-        )
-        advise.run(result, client, opts)
-        if args.write_matrix:
-            _write(advise.draft_matrix(result, today), args.write_matrix)
+    if args.command == "advise":
+        steps.next()
+        if not result.errors:
+            opts = advise.Options(
+                today=today, python=python, platform=platform, resolve=not args.no_resolve, roots=list(args.paths)
+            )
+            advise.run(result, client, opts)
+            if args.write_matrix:
+                _write(advise.draft_matrix(result, today), args.write_matrix)
+                LOG.info("      draft matrix written: %s (check it, then set finalized)", args.write_matrix)
     for fmt, path in reports:
         _write(RENDER[fmt](result), path)
+    if run is not None:
+        for fmt in ("markdown", "json"):
+            _write(RENDER[fmt](result), run.file(f"{args.command}.{'md' if fmt == 'markdown' else 'json'}"))
     for err in result.errors:
-        print(f"vulniproof: error: {err}", file=sys.stderr)
+        LOG.error("%s", err)
     for src in result.sources:
         if src.status == "failed":
-            print(f"vulniproof: warning: source {src.name} failed: {src.detail}", file=sys.stderr)
+            LOG.warning("source %s failed: %s", src.name, src.detail)
+    code = EXIT_ERROR if result.errors else EXIT_POLICY if pol.breaks else EXIT_OK
+    _summary(args.command, result, pol, code, run, [(f, p) for f, p in reports if p])
+    return _finish(run, result, code)
+
+
+def _finish(run: store.Run | None, result: ScanResult, code: int) -> int:
+    if run is not None:
+        try:
+            run.finish(result, code)
+        except OSError as exc:
+            LOG.error("project folder: run.json not written: %s", exc)
+            return EXIT_ERROR
+    return code
+
+
+class _Steps:
+    def __init__(self, names: list[str]) -> None:
+        self.names, self.n = names, 0
+
+    def next(self) -> None:
+        self.n += 1
+        LOG.info("[%d/%d] %s", self.n, len(self.names), self.names[self.n - 1])
+
+
+def _shown(path: str, root: str) -> str:
+    """A path inside the project, relative to its root with '/'; else as it is."""
+    try:
+        rel = os.path.relpath(path, root)
+    except ValueError:  # another drive
+        return path
+    return path if rel.startswith("..") else rel.replace(os.sep, "/")
+
+
+def _log_run_start(run: store.Run, cfg_file: str | None) -> None:
+    LOG.info("project folder: %s", store.folder(run.root))
+    for name in run.created:
+        LOG.info("      created %s", name)
+    LOG.info("settings: %s", _shown(cfg_file, run.root) if cfg_file else f"{store.FOLDER}/{store.SETTINGS} (defaults)")
+    g = run.git
+    if g is None:
+        LOG.info("git: not a git work tree: the run is saved without branch and commit")
+    else:
+        LOG.info(
+            "git: branch %s @ %s, %s; main branch %s%s",
+            g.branch,
+            g.commit[:7],
+            "uncommitted changes (this run is not evidence of a fix)" if g.dirty else "clean",
+            g.main_branch,
+            " (this is the baseline branch)" if g.is_main else "",
+        )
+    LOG.info("run: %s/%s/%s", store.FOLDER, store.RUNS, run.name)
+
+
+def _log_places(result: ScanResult) -> None:
+    for t in result.targets:
+        if t.error:
+            LOG.info("      %-40s %-12s error: %s", t.path, t.kind, t.error)
+        else:
+            LOG.info("      %-40s %-12s %d package(s)", t.path, t.kind, t.components)
+    if result.unchecked:
+        LOG.info(
+            "      %d line(s) not checked (no version pinned or lower bound): listed in the report",
+            len(result.unchecked),
+        )
+        for u in result.unchecked:
+            LOG.debug("      not checked: %s in %s: %s", u.name, u.location, u.reason)
+    LOG.info("      %d place(s), %d package version(s)", len(result.targets), len(result.components))
+
+
+def _policy_line(result: ScanResult, pol: PolicyResult) -> str:
     if result.errors:
+        return "policy: not decided, the run is not complete"
+    if pol.breaks:
+        return f"policy: breaks ({len(pol.reasons)} reason(s); fail_on {pol.fail_on})"
+    return f"policy: nothing breaks the policy (fail_on {pol.fail_on})"
+
+
+def _summary(
+    command: str,
+    result: ScanResult,
+    pol: PolicyResult,
+    code: int,
+    run: store.Run | None,
+    files: list[tuple[str, str | None]],
+) -> None:
+    c = store.counts(result)
+    LOG.info("")
+    LOG.info(
+        "Findings: Critical %d | High %d | Medium %d | Low %d | Unknown %d | KEV %d | Malicious %d",
+        c["critical"], c["high"], c["medium"], c["low"], c["unknown"], c["kev"], c["malicious"],
+    )  # fmt: skip
+    if result.issues:
+        levels = {lv: sum(i.level == lv for i in result.issues) for lv in ("error", "warning", "note")}
+        LOG.info("Checks:   %s", ", ".join(f"{n} {lv}(s)" for lv, n in levels.items() if n))
+    if result.advice:
+        status: dict[str, int] = {}
+        for a in result.advice:
+            status[a.status] = status.get(a.status, 0) + 1
+        LOG.info("Versions: %s", ", ".join(f"{n} {s}" for s, n in sorted(status.items())))
+    LOG.info("%s", _policy_line(result, pol).capitalize())
+    if run is not None:
+        LOG.info("Saved:    %s%s", run.path, os.sep)
+        LOG.info("          %s.md, %s.json, run.json, vulniproof.log", command, command)
+    for fmt, path in files:
+        LOG.info("Report:   %-9s %s", fmt, os.path.abspath(path) if path else "")
+    if command == "scan":
+        LOG.info(
+            "Next:     open %s (VS Code: Ctrl+Shift+V); read Malicious, KEV, Critical and High first; "
+            "`vulniproof advise` gives the versions to move to",
+            os.path.join(run.path, "scan.md") if run else "the report",
+        )
+    elif command == "advise":
+        LOG.info(
+            "Next:     open %s, section 'Recommended versions'; run the project's own tests on the new set before it "
+            "goes live",
+            os.path.join(run.path, "advise.md") if run else "the report",
+        )
+    LOG.info("Exit %d:   %s", code, EXIT_MEANING.get(code, ""))
+
+
+# ---------------------------------------------------------------- init
+
+
+def _ask(question: str, default: str, check: object = None) -> str:
+    for _ in range(3):
+        try:
+            answer = input(f"{question} [{default}]: ").strip() or default
+        except EOFError:
+            return default
+        problem = check(answer) if callable(check) else None
+        if not problem:
+            return answer
+        print(f"  {problem}")
+    return default
+
+
+def _python_problem(value: str) -> str | None:
+    if value and not re.fullmatch(r"3\.\d{1,2}(\.\d{1,3})?", value):
+        return "give a Python 3 version as X.Y or X.Y.Z, e.g. 3.11 (empty: not stated)"
+    return None
+
+
+def _platform_problem(value: str) -> str | None:
+    if not value:
+        return None
+    try:
+        compat.platform(value)
+    except compat.PlatformError as exc:
+        return str(exc)
+    return None
+
+
+def _init(args: argparse.Namespace) -> int:
+    root = store.project_root([args.path])
+    path = os.path.join(store.folder(root), store.SETTINGS)
+    if os.path.isfile(path) and not args.force:
+        with open(path, encoding="utf-8") as fh:
+            if store.AUTO_MARK not in fh.read():
+                print(f"vulniproof: error: {path} exists: edit it, or give --force to answer again", file=sys.stderr)
+                return EXIT_ERROR
+    venv_python = next((v for d in (".venv", "venv", "env") if (v := horizon.venv_python(os.path.join(root, d)))), None)
+    answers = {
+        "main_branch": args.main_branch or store.default_main_branch(root),
+        "python": args.python if args.python is not None else (venv_python or ""),
+        "platform": args.platform if args.platform is not None else "",
+        "test_command": args.test_command if args.test_command is not None else "",
+        "commit": args.commit or "records",
+    }
+    for key, check in (("python", _python_problem), ("platform", _platform_problem)):
+        if (problem := check(answers[key])) and not sys.stdin.isatty():
+            print(f"vulniproof: error: --{key} {answers[key]!r}: {problem}", file=sys.stderr)
+            return EXIT_ERROR
+    print(f"Project folder: {store.folder(root)}")
+    if sys.stdin.isatty() and not args.yes:
+        print("Your answers are the ground truth for every run (Enter keeps the value in brackets).")
+        answers["main_branch"] = _ask("Main branch (holds the baseline scan)", answers["main_branch"])
+        answers["python"] = _ask("Python the project runs on (e.g. 3.11, empty: not stated)", answers["python"],
+                                 _python_problem)  # fmt: skip
+        answers["platform"] = _ask(
+            f"Platform it runs on ({', '.join(compat.NAMED)}; empty: this machine)", answers["platform"],
+            _platform_problem,
+        )  # fmt: skip
+        answers["test_command"] = _ask("Command that runs the project's tests (recorded only)", answers["test_command"])
+        print("What of vulniproof/ is committed? records = readable reports, run.json, settings, matrix and decisions")
+        print("  (raw JSON and logs stay here); all = everything; none = nothing (local only).")
+        print("  A public repository: committed reports show which known vulnerabilities are still open.")
+        answers["commit"] = _ask(
+            "Commit choice (records / all / none)", answers["commit"],
+            lambda v: None if v in store.GITIGNORE else "records, all or none",
+        )  # fmt: skip
+    try:
+        Project(**{k: v for k, v in answers.items() if k != "commit"})
+    except ValueError as exc:
+        print(f"vulniproof: error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    return EXIT_POLICY if pol.breaks else EXIT_OK
+    os.makedirs(store.folder(root), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(
+            store.settings_text(
+                main_branch=answers["main_branch"],
+                python=answers["python"],
+                platform=answers["platform"],
+                test_command=answers["test_command"],
+                commit=answers["commit"],
+            )
+        )
+    with open(os.path.join(store.folder(root), ".gitignore"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(store.GITIGNORE[answers["commit"]])
+    store.write_folder(root, answers["commit"])
+    print(f"Wrote {store.FOLDER}/{store.SETTINGS}, {store.FOLDER}/.gitignore ({answers['commit']}), "
+          f"{store.FOLDER}/{store.README}")  # fmt: skip
+    if answers["commit"] != "none":
+        print("If this repository is public, committed reports show which known vulnerabilities are still open.")
+    print(f"Next: on the main branch ({answers['main_branch']}): vulniproof scan, then vulniproof advise.")
+    return EXIT_OK

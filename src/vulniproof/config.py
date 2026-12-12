@@ -115,6 +115,41 @@ class Ai(BaseModel):
         return set(self.fail_on) | ({"unpinned-model"} if self.model_pinning == "required" else set())
 
 
+class Project(BaseModel):
+    """[project] in vulniproof/settings.toml: the user's answers, the ground truth for every run (architecture
+    AD-24). A command-line flag overrides a value for one run; run.json records the values used."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    main_branch: str = Field("main", description="the branch that holds the baseline scan")
+    python: str = Field("", description="the Python the project runs on, e.g. 3.11; empty: a venv's, else our own")
+    platform: str = Field("", description="where the project runs, e.g. linux-x86_64; empty: this machine")
+    test_command: str = Field("", description="how the project's tests run (recorded, never run by vulniproof)")
+
+    @field_validator("python")
+    @classmethod
+    def _python(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"3\.\d{1,2}(\.\d{1,3})?", value):
+            raise ValueError(f"{value!r}: give a Python 3 version as X.Y or X.Y.Z, e.g. 3.11")
+        return value
+
+    @field_validator("main_branch")
+    @classmethod
+    def _branch(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty")
+        return value.strip()
+
+
+class Store(BaseModel):
+    """[store]: what of vulniproof/ is committed (written as vulniproof/.gitignore)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    commit: Literal["records", "all", "none"] = "records"
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -128,11 +163,34 @@ class Config(BaseModel):
     policy: Policy = Field(default_factory=Policy)
     exceptions: list[Exception_] = Field(default_factory=list)
     ai: Ai = Field(default_factory=Ai)
+    project: Project = Field(default_factory=Project)
+    store: Store = Field(default_factory=Store)
 
 
-def load(root: str) -> tuple[Config, str | None]:
-    """Returns the settings and the file they came from (None: defaults)."""
-    for name, table in (("vulniproof.toml", None), ("pyproject.toml", ("tool", "vulniproof"))):
+SETTINGS_FILES = (
+    (os.path.join("vulniproof", "settings.toml"), None),
+    ("vulniproof.toml", None),
+    ("pyproject.toml", ("tool", "vulniproof")),
+)
+
+
+def load(root: str, *more: str) -> tuple[Config, str | None]:
+    """Returns the settings and the file they came from (None: defaults). Looks in `root`, then in each of `more`
+    (the project root): vulniproof/settings.toml, vulniproof.toml, pyproject.toml [tool.vulniproof]."""
+    seen: set[str] = set()
+    for base in (root, *more):
+        key = os.path.normcase(os.path.abspath(base))
+        if key in seen:
+            continue
+        seen.add(key)
+        found = _load_from(base)
+        if found is not None:
+            return found
+    return Config(), None
+
+
+def _load_from(root: str) -> tuple[Config, str] | None:
+    for name, table in SETTINGS_FILES:
         path = os.path.join(root, name)
         if not os.path.isfile(path):
             continue
@@ -150,4 +208,4 @@ def load(root: str) -> tuple[Config, str | None]:
             return Config.model_validate(data), path
         except ValidationError as exc:
             raise ConfigError(f"{path}: {exc}") from exc
-    return Config(), None
+    return None

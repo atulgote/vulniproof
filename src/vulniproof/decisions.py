@@ -1,4 +1,4 @@
-"""vulniproof-decisions.json (schema `decisions/v1`, owner decision 2026-12-08): an optional, committed record of
+"""vulniproof/decisions.json (schema `decisions/v1`, owner decision 2026-12-08): an optional, committed record of
 when a finding was first seen or installed, and of every malicious-package refusal or override. The earliest
 entry for a package and advisory starts that finding's deadline clock. 'by' is `git config user.name` only:
 never an e-mail address, a login or a machine name."""
