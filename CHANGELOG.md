@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.0rc3 (release candidate; date set when the maintainer tags it)
+
 From the first test on another project (T1): every project now keeps its own history in a `vulniproof/` folder,
 and vulniproof says what it is doing while it runs.
 
