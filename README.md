@@ -15,9 +15,9 @@ vulniproof scan                         # your project folder: dependencies, loc
 vulniproof install transformers         # instead of pip install: shows the findings first, then installs
 ```
 
-> **Status: release candidate.** `0.1.0rc1` has everything planned for `0.1.0`: scanning, the policy gate,
-> SBOM output, the install guard, recommended versions (`advise`) and the AI checks A1 and A3-A6. The first full release, `0.1.0`, is planned
-> for **16 December 2026**.
+> **Status: release candidate.** `0.1.0rc2` has everything planned for `0.1.0`: scanning, the policy gate,
+> SBOM output, the install guard, recommended versions (`advise`), the dependency context and fix order, and
+> the AI checks A1 and A3-A6. The first full release, `0.1.0`, is planned for **16 December 2026**.
 
 ## What 0.1.0 will do
 

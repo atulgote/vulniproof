@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.0rc2 (release candidate; date set when the maintainer tags it)
+
+Everything since 0.1.0rc1: recommended versions (`advise`), the compatibility matrix and `--horizon`, the
+dependency context and fix order, and the OSV look-up of local versions. Planted-bug testing (R18) now also
+covers this code: 46 planted bugs, all caught. NOTICE names endoflife.date.
+
 - `vulniproof advise` (online; changes nothing): for each vulnerable package in each place, the smallest safe
   step: the lowest version above the installed one that supports the project's Python (`Requires-Python`),
   has a wheel for its Python and platform, has no known advisory (OSV, all of them), is not yanked or a
