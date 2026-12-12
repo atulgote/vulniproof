@@ -8,7 +8,7 @@ import os
 from collections.abc import Iterator
 
 from vulniproof.targets import venv
-from vulniproof.targets.discover import SKIP_DIRS
+from vulniproof.targets.discover import SKIP_DIRS, is_store
 
 MODEL_EXT = {".pkl", ".pickle", ".pt", ".pth", ".ckpt", ".joblib", ".bin"}
 SERVICE_GLOBS = ("dockerfile*", "*.dockerfile", "*.sh", "*.yml", "*.yaml", "procfile", "makefile", "*.ps1", "*.cmd",
@@ -47,6 +47,7 @@ def walk(path: str, exclude: list[str] | None = None) -> Iterator[tuple[str, str
             and not os.path.islink(os.path.join(dirpath, d))
             and os.path.normcase(os.path.normpath(os.path.join(dirpath, d))) not in skip
             and not venv.is_venv(os.path.join(dirpath, d))
+            and not is_store(os.path.join(dirpath, d))
         ]
         for name in sorted(filenames):
             full = os.path.join(dirpath, name)

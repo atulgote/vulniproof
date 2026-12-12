@@ -6,7 +6,7 @@
 4. A package reported malicious is not installed (exit 3) unless named with --allow-malicious <name>.
    Anything else is installed: the guard never blocks for a vulnerability (owner rule).
 5. The real install is pinned to exactly the checked versions (a constraints file from the report).
-6. vulniproof-decisions.json records every finding installed, every refusal and every override.
+6. vulniproof/decisions.json records every finding installed, every refusal and every override.
 """
 
 from __future__ import annotations
@@ -21,9 +21,10 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from vulniproof import decisions as records
+from vulniproof import store
 from vulniproof.ai import a1
 from vulniproof.ai.a1 import lookalike
-from vulniproof.config import DECISIONS_FILE, Ai
+from vulniproof.config import Ai
 from vulniproof.http import HttpClient, HttpError
 from vulniproof.model import Component, Decision, Finding
 from vulniproof.names import normalize
@@ -37,6 +38,11 @@ WHERE = "pip install (resolved)"
 _OWN_OPTS = {"--dry-run", "--report", "--only-binary", "--no-binary"}
 
 Runner = Callable[[list[str]], int]
+
+
+def _save(path: str, decisions: list[Decision]) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)  # vulniproof/ in the project
+    records.save(path, decisions)
 
 
 def _run(cmd: list[str]) -> int:
@@ -101,7 +107,7 @@ def run(
     if bad:
         _say(f"vulniproof: error: {', '.join(bad)} is set by vulniproof install itself")
         return EXIT_ERROR
-    path = os.path.join(root, DECISIONS_FILE)
+    path = store.decisions_path(root)
     try:
         known = records.load(path)
     except records.DecisionsError as exc:
@@ -144,7 +150,7 @@ def run(
         _say(f"vulniproof: error: OSV lookup failed, nothing was installed: {exc}")
         return EXIT_ERROR
     if refused:
-        records.save(path, known + new)
+        _save(path, known + new)
         return EXIT_MALICIOUS
 
     # 2. resolve without installing
@@ -190,7 +196,7 @@ def run(
             note("malicious_not_installed", f, _replacement(f))
         if stop:
             _say(f"vulniproof: to install it anyway: --allow-malicious {stop[0].package} (one name per flag)")
-            records.save(path, known + new)
+            _save(path, known + new)
             return EXIT_MALICIOUS
         for f in result.findings:
             if f.malicious:
@@ -213,7 +219,7 @@ def run(
         else:
             note("installed_with_known_findings", f)
     if new:
-        records.save(path, known + new)
+        _save(path, known + new)
         _say(f"vulniproof: installed; {len(new)} finding(s) recorded in {path}: deadlines count from {date}")
     else:
         _say("vulniproof: installed; no known vulnerabilities in what was installed")

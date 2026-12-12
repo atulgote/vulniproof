@@ -3,7 +3,7 @@
 A fix must not break what runs today, and must not land on a release line whose end of life or end of support comes
 before the next finding. So:
 
-- `load_matrix`: the project's `vulniproof-matrix.toml` (or `--matrix FILE`): which packages move together (groups),
+- `load_matrix`: the project's `vulniproof/matrix.toml` (or `--matrix FILE`): which packages move together (groups),
   when the owner finished it (`finalized`) and when it must be reviewed again (`review_by`). Read offline. A missing
   `finalized` or a passed `review_by` marks the matrix NOT READY: the fix order is shown, but is not a plan to act on.
 - `lookup` (`--horizon`, online): the release line of every finding's package from PyPI (CURRENT / WATCH / STALE), and

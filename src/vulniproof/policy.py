@@ -1,6 +1,6 @@
 """Policy as code (design §6.6, §7 item 2): deadlines, exceptions with expiry, and the gate decision.
 
-Clock start: the earliest entry in vulniproof-decisions.json for the package and advisory, else the
+Clock start: the earliest entry in vulniproof/decisions.json for the package and advisory, else the
 advisory's publication date. Deadline: the earliest of the severity deadline and, for a KEV entry, the KEV
 deadline counted from the later of the clock start and the date CISA added it. Malicious: due now, never
 excepted."""

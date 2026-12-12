@@ -41,7 +41,7 @@ from typing import Any
 
 from packaging.version import InvalidVersion, Version
 
-from vulniproof import compat, horizon
+from vulniproof import compat, horizon, progress
 from vulniproof.http import HttpClient, HttpError
 from vulniproof.model import (
     Advice,
@@ -56,6 +56,7 @@ from vulniproof.model import (
     SourceInfo,
 )
 from vulniproof.names import normalize
+from vulniproof.progress import LOG
 from vulniproof.sources import osv
 
 PYPI = "https://pypi.org/pypi/{name}/json"
@@ -514,7 +515,10 @@ def places(result: ScanResult, opts: Options) -> list[Where]:
             python = next((p for r in opts.roots if (p := horizon.venv_python_full(os.path.join(r, t.path)))), None)
         if python is None:
             python = me
-            note = f"Python {me} assumed (vulniproof's own): give --python for the Python the project runs on"
+            note = (
+                f"Python {me} assumed (vulniproof's own): set python in vulniproof/settings.toml or give --python "
+                "for the Python the project runs on"
+            )
         out.append(
             Where(
                 location=t.path,
@@ -608,6 +612,9 @@ def _changes(items: Iterable[Advice]) -> tuple[dict[str, str], list[str]]:
     return out, clash
 
 
+NO_WHEEL = re.compile(r"No matching distribution found for ([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
 def prove(w: Where, items: list[Advice], facts: Facts, runner: Runner) -> None:
     todo = [a for a in items if a.status == "RECOMMENDED"]
     if not todo:
@@ -629,11 +636,20 @@ def prove(w: Where, items: list[Advice], facts: Facts, runner: Runner) -> None:
         return
     base_ok, base_words, _ = _pip(w, _set(w, facts, {})[0], runner)
     if base_ok is False:
+        no_wheel = sorted(set(NO_WHEEL.findall(base_words)))
         for a in todo:
             a.proof = "not known"
-            a.proof_note = (
-                f"the environment as installed does not resolve either, so no change can be proved: {base_words}"
-            )
+            if no_wheel:
+                a.proof_note = (
+                    f"pip found no wheel for {', '.join(no_wheel[:4])} (Python {w.python}, {w.plat.name}): published "
+                    "as source only, or not for this Python / platform. vulniproof never builds a package (its code "
+                    "would run), so the proof cannot run; the recommendation itself still passed the version rules "
+                    f"and the advisory check. pip: {base_words}"
+                )
+            else:
+                a.proof_note = (
+                    f"the environment as installed does not resolve either, so no change can be proved: {base_words}"
+                )
             if w.elsewhere:
                 a.proof_note += (
                     f" pip reads environment markers for this machine, not for {w.plat.name}, so it still asks for "
@@ -1003,18 +1019,35 @@ def run(result: ScanResult, http: HttpClient, opts: Options, runner: Runner | No
     engine = Engine(facts, result.matrix)
     wheres = places(result, opts)
     try:
-        facts.prefetch(n for w in wheres for n in w.installed)
+        names = {n for w in wheres for n in w.installed}
+        with progress.waiting(f"PyPI release facts for {len(names)} packages"):
+            facts.prefetch(names)
         for w in wheres:
             by_pkg: dict[tuple[str, str], list[Finding]] = {}
             for f in result.findings:
                 if w.location in f.locations and f.package in w.installed:
                     by_pkg.setdefault((f.package, w.installed[f.package]), []).append(f)
-            items = [engine.advise(w, n, v, fs, opts.today) for (n, v), fs in sorted(by_pkg.items())]
+            LOG.info(
+                "      %s: Python %s, %s, %d vulnerable package(s)", w.location, w.python, w.plat.name, len(by_pkg)
+            )
+            items = []
+            for (n, v), fs in sorted(by_pkg.items()):
+                with progress.waiting(f"versions of {n}"):
+                    a = engine.advise(w, n, v, fs, opts.today)
+                LOG.info(
+                    "        %-28s %-12s -> %s", n, v, f"{a.recommended} ({a.status})" if a.recommended else a.status
+                )
+                items.append(a)
             _covered(items)
-            if opts.resolve:
-                prove(w, items, facts, runner)
+            if opts.resolve and any(a.status == "RECOMMENDED" for a in items):
+                with progress.waiting(f"pip: checking that the set of {w.location} installs together"):
+                    prove(w, items, facts, runner)
+                LOG.info(
+                    "        proof by pip: %s", ", ".join(sorted({a.proof for a in items if a.status == "RECOMMENDED"}))
+                )
             result.advice += items
-            pr = python_readiness(w, facts, opts.today)
+            with progress.waiting(f"Python upgrade readiness for {w.location}"):
+                pr = python_readiness(w, facts, opts.today)
             if pr is not None:
                 result.python_readiness.append(pr)
         result.resources = resources(result.matrix, facts, opts.today)

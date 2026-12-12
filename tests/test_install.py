@@ -62,7 +62,7 @@ def guard(tmp_path: Path, args: list[str], pip: FakePip, transport: Any = None, 
 
 
 def recorded(tmp_path: Path) -> list[tuple[str, str, str, str]]:
-    return [(d.kind, d.package, d.version, d.id) for d in records.load(str(tmp_path / "vulniproof-decisions.json"))]
+    return [(d.kind, d.package, d.version, d.id) for d in records.load(str(tmp_path / "vulniproof" / "decisions.json"))]
 
 
 def test_vulnerable_package_is_installed_and_recorded(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -78,7 +78,7 @@ def test_vulnerable_package_is_installed_and_recorded(tmp_path: Path, capsys: py
         and {r[0] for r in rows} == {"installed_with_known_findings"}
         and ("CVE-2018-18074" in {r[3] for r in rows})
     )
-    entry = records.load(str(tmp_path / "vulniproof-decisions.json"))[0]
+    entry = records.load(str(tmp_path / "vulniproof" / "decisions.json"))[0]
     assert entry.date == "2026-12-08" and "@" not in entry.by
     out = capsys.readouterr()
     assert "CVE-2018-18074" in out.out and "recorded" in out.err

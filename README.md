@@ -11,9 +11,15 @@ Find, prove, fix and roll back vulnerable dependencies in Python AI/ML projects,
 
 ```bash
 pipx install vulniproof                 # or: pip install vulniproof
-vulniproof scan                         # your project folder: dependencies, lock files, venvs, models, notebooks
+vulniproof init                         # once per project: your answers, the project folder vulniproof/
+vulniproof scan                         # your project: dependencies, lock files, venvs, models, notebooks
+vulniproof advise                       # the version to move each vulnerable package to
 vulniproof install transformers         # instead of pip install: shows the findings first, then installs
 ```
+
+Every run is saved in the project, in `vulniproof/runs/` (readable report, full report, `run.json` with the
+branch and commit, a detailed log), so each project keeps its own history and the evidence of a fix travels
+with the code: [the project folder](https://github.com/atulgote/vulniproof/blob/main/docs/project-folder.md).
 
 > **Status: release candidate.** `0.1.0rc2` has everything planned for `0.1.0`: scanning, the policy gate,
 > SBOM output, the install guard, recommended versions (`advise`), the dependency context and fix order, and
@@ -29,6 +35,12 @@ vulniproof install transformers         # instead of pip install: shows the find
   Optionally (`--nvd`, off by default) NIST NVD fills in a severity the advisories do not state, marked "(NVD)".
 - **Reports:** JSON (versioned schema), SARIF (GitHub code scanning), Markdown, CycloneDX 1.6 SBOM.
 - **Policy gate:** a deadline per finding, exceptions that expire, or fail on a severity; clear exit codes for CI.
+- **Project folder:** `vulniproof/` at the project root keeps every run (reports, log, `run.json` with branch,
+  commit and findings), the dependency matrix, accepted risks, and your answers about the project (main
+  branch, Python, platform, test command), which every run uses instead of guessing. You choose what is
+  committed; the default keeps the readable reports and leaves the raw JSON and logs on your machine.
+- **Clear progress:** each step, every place read and each package on stderr while it runs; at the end the
+  totals, every report path, what to read first and what the exit code means.
 - **Recommended versions:** `vulniproof advise` names, for each vulnerable package, the smallest safe step:
   a version that supports your Python, has a wheel for your platform, has no known advisory, and fits the
   packages that need it (or names the ones that must move with it), proved with pip's resolver without
@@ -47,6 +59,8 @@ safe fix pipeline (plan, dry run, apply, verify, restore) with a before / after 
 
 ## Principles
 
+- **It writes only its own folder** in your project, `vulniproof/` (`--no-store`: nothing at all). Git is
+  only read.
 - **What leaves your machine** is package names and versions sent to the public advisory APIs, nothing else
   ([details and each source's terms](https://github.com/atulgote/vulniproof/blob/main/docs/data-sources.md)).
 - **A wrong "safe" is worse than no answer.** When vulniproof cannot tell, it says so.
@@ -61,12 +75,14 @@ CI; a GitHub Action is there too, as an optional shortcut for the same command.
 ```bash
 pip install --pre vulniproof          # test releases; plain `pip install vulniproof` from 16 December 2026
 
+vulniproof init                       # once: main branch, Python, platform, test command, what is committed
 vulniproof scan                       # the current folder: requirement files, pyproject.toml, lock files, venvs
 vulniproof scan .venv                 # one virtual environment
+vulniproof scan --no-store            # do not save the run in vulniproof/ (a repository you do not own)
 vulniproof check requirements.txt     # before installing anything
 vulniproof check "requests==2.19.0"   # one package
 vulniproof advise                     # which version to move each vulnerable package to, and what moves with it
-vulniproof scan --format sarif -o vulniproof.sarif   # in CI
+vulniproof scan --no-store --format sarif -o vulniproof.sarif   # in CI
 vulniproof scan --report sarif=r.sarif --report markdown=r.md   # several reports from one run
 vulniproof sbom -o bom.json           # CycloneDX 1.6 SBOM of what a scan finds (no network)
 vulniproof install requests==2.32.5   # same arguments as pip install; checks first, then installs
@@ -82,7 +98,7 @@ vulniproof install requests==2.32.5   # same arguments as pip install; checks fi
 ### Policy
 
 By default (`fail_on = "deadline"`) a scan fails on a finding **past its deadline**, on a **malicious** package,
-and on an **expired exception**. A deadline counts from the date in `vulniproof-decisions.json` (written by
+and on an **expired exception**. A deadline counts from the date in `vulniproof/decisions.json` (written by
 `vulniproof install`; commit it), else from the advisory's publication date. Default deadlines follow CISA:
 
 | Finding | Deadline | Basis |
@@ -162,7 +178,8 @@ inert stand-in. A folder that holds only such files is scanned too.
 | A6 | `example-has-values` | warning | `.env.example` (or sample / template) holds what looks like a real value for a key such as `*_KEY`, `*_TOKEN`, `*_PASSWORD` (the key names are reported) |
 | A6 | `open-service` | warning / note | Jupyter with an empty token, Gradio `share=True`, the Ray dashboard on 0.0.0.0 (warnings); Jupyter, MLflow or Gradio listening on 0.0.0.0 (notes: normal in a container) |
 
-Git is asked read-only (`git ls-files`, `git check-ignore`, with `core.fsmonitor` off). Settings:
+Git is asked read-only (`git ls-files`, `git check-ignore`, `rev-parse`, `status`, with `core.fsmonitor`
+off). Settings:
 
 ```toml
 [tool.vulniproof.ai]
@@ -189,7 +206,7 @@ Both hooks use the network (OSV, PyPI) and your `[tool.vulniproof]` policy decid
 
 `vulniproof install` resolves the full set with `pip install --dry-run --report` using wheels only, so no
 package code runs before the check. It shows the findings, then installs **exactly the checked versions**. A
-vulnerable package is always installed and recorded in `vulniproof-decisions.json` (date, `git config
+vulnerable package is always installed and recorded in `vulniproof/decisions.json` (date, `git config
 user.name`, never an e-mail address); its deadline counts from that day. A package reported malicious is not
 installed (exit 3) unless you name it: `--allow-malicious <name>`, one name per flag; the override is recorded.
 

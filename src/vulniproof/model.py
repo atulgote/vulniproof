@@ -141,7 +141,7 @@ class MatrixResource(BaseModel):
 
 
 class MatrixInfo(BaseModel):
-    """The compatibility matrix in force (`vulniproof-matrix.toml`, architecture §4c, added in 0.1.0): finished before
+    """The compatibility matrix in force (`vulniproof/matrix.toml`, architecture §4c, added in 0.1.0): finished before
     any fix runs. `ready` False: the fix order is not a plan to act on until the owner finishes or reviews it."""
 
     path: str
@@ -262,7 +262,7 @@ class Finding(BaseModel):
     status: str = "open"
     published: str | None = Field(None, description="earliest publication date of the merged advisories")
     clock_start: str | None = Field(None, description="date the deadline counts from")
-    clock_source: str | None = Field(None, description="record (vulniproof-decisions.json) | published")
+    clock_source: str | None = Field(None, description="record (vulniproof/decisions.json) | published")
     deadline: str | None = Field(None, description="date a decision is due; None: no deadline for this class")
     policy: str = Field(
         "",
@@ -324,7 +324,7 @@ DECISION_KINDS = (
 
 
 class Decision(BaseModel):
-    """One entry of vulniproof-decisions.json (schema `decisions/v1`). The earliest entry for a package and
+    """One entry of vulniproof/decisions.json (schema `decisions/v1`). The earliest entry for a package and
     advisory starts that finding's deadline clock."""
 
     model_config = ConfigDict(extra="forbid")

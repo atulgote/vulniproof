@@ -1,0 +1,280 @@
+{
+  "$defs": {
+    "GitFacts": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "description": "the checked-out branch; 'detached' for a detached HEAD",
+          "title": "Branch",
+          "type": "string"
+        },
+        "commit": {
+          "description": "full commit id of HEAD",
+          "title": "Commit",
+          "type": "string"
+        },
+        "dirty": {
+          "description": "files changed or added outside vulniproof/: the run is not evidence of a fix",
+          "title": "Dirty",
+          "type": "boolean"
+        },
+        "is_main": {
+          "title": "Is Main",
+          "type": "boolean"
+        },
+        "main_branch": {
+          "description": "the baseline branch from settings.toml [project] main_branch",
+          "title": "Main Branch",
+          "type": "string"
+        },
+        "origin_main": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "commit of origin/<main_branch>, if the remote branch is known",
+          "title": "Origin Main"
+        }
+      },
+      "required": [
+        "branch",
+        "commit",
+        "dirty",
+        "main_branch",
+        "is_main"
+      ],
+      "title": "GitFacts",
+      "type": "object"
+    },
+    "GroundTruth": {
+      "additionalProperties": false,
+      "description": "The values this run used: from settings.toml, or a flag for this run (architecture §4g).",
+      "properties": {
+        "main_branch": {
+          "title": "Main Branch",
+          "type": "string"
+        },
+        "platform": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Platform"
+        },
+        "python": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Python"
+        },
+        "test_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Test Command"
+        }
+      },
+      "required": [
+        "main_branch"
+      ],
+      "title": "GroundTruth",
+      "type": "object"
+    },
+    "RunFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "fix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the next fixed version",
+          "title": "Fix"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kev": {
+          "default": false,
+          "title": "Kev",
+          "type": "boolean"
+        },
+        "locations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Locations",
+          "type": "array"
+        },
+        "malicious": {
+          "default": false,
+          "title": "Malicious",
+          "type": "boolean"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "severity": {
+          "title": "Severity",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "package",
+        "version",
+        "severity"
+      ],
+      "title": "RunFinding",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/atulgote/vulniproof/schemas/run-v1.schema.json",
+  "additionalProperties": false,
+  "description": "One run in the project folder (schema vulniproof-run/v1): enough for a person or a program to tell what was\nscanned, on which commit, with which values, and what was found, without the raw reports.",
+  "properties": {
+    "arguments": {
+      "description": "the command line, paths inside the project relative to its root",
+      "items": {
+        "type": "string"
+      },
+      "title": "Arguments",
+      "type": "array"
+    },
+    "command": {
+      "title": "Command",
+      "type": "string"
+    },
+    "counts": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "description": "findings by severity, plus kev, malicious, issues, unchecked",
+      "title": "Counts",
+      "type": "object"
+    },
+    "errors": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Errors",
+      "type": "array"
+    },
+    "exit_code": {
+      "description": "0 nothing breaks the policy, 1 the policy breaks, 2 the run failed",
+      "title": "Exit Code",
+      "type": "integer"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/RunFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "finished": {
+      "title": "Finished",
+      "type": "string"
+    },
+    "git": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GitFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "None: not a git work tree, or git not installed"
+    },
+    "ground_truth": {
+      "$ref": "#/$defs/GroundTruth"
+    },
+    "project": {
+      "description": "the project folder's name",
+      "title": "Project",
+      "type": "string"
+    },
+    "reports": {
+      "description": "files of this run, in its folder",
+      "items": {
+        "type": "string"
+      },
+      "title": "Reports",
+      "type": "array"
+    },
+    "schema": {
+      "const": "vulniproof-run/v1",
+      "default": "vulniproof-run/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "seconds": {
+      "title": "Seconds",
+      "type": "number"
+    },
+    "started": {
+      "title": "Started",
+      "type": "string"
+    },
+    "tool_version": {
+      "title": "Tool Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tool_version",
+    "command",
+    "arguments",
+    "project",
+    "started",
+    "finished",
+    "seconds",
+    "ground_truth",
+    "exit_code",
+    "counts"
+  ],
+  "title": "vulniproof run record (vulniproof/runs/*/run.json), schema vulniproof-run/v1",
+  "type": "object"
+}
