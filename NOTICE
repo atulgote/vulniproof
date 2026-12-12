@@ -23,6 +23,8 @@ responses under tests/data, which keep their sources' terms):
 - CISA Known Exploited Vulnerabilities Catalog (https://www.cisa.gov/known-exploited-vulnerabilities-catalog).
 - EPSS scores by FIRST (https://www.first.org/epss).
 - The PyPI JSON API (https://pypi.org): project names, release dates and yanked flags for check A1.
+- endoflife.date (https://endoflife.date), API v1, MIT License: end-of-life dates of Python and of the
+  resources named in the matrix file, only with --horizon or advise.
 
 Each source's terms, and how vulniproof keeps to them, are recorded with dates in docs/data-sources.md.
 
