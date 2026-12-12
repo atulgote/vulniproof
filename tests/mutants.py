@@ -69,6 +69,35 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "limit = 2 if len(b) >= 10 else 0", "one-letter look-alikes missed"),
     ("ai/a1.py", "if rest_a and rest_b and head_a == head_b:", "if False:", "pytest-env reported as pytest-cov"),
     ("decisions.py", '[git, "config", "user.name"]', '[git, "config", "user.email"]', "e-mail recorded as 'by'"),
+    # 0.1.0rc2 (2026-12-12): the code added after rc1 that decides a recommendation or a verdict
+    ("advise.py", "or r.yanked or parsed <= cur", "or parsed <= cur", "yanked release offered as a step"),
+    ("advise.py", "parsed <= cur or", "parsed < cur or", "the installed version offered as the step"),
+    ("advise.py", "(parsed.is_prerelease and not prereleases)", "False", "pre-release offered as a step"),
+    ("advise.py", "return max(lows) if lows else None", "return min(lows) if lows else None",
+     "floor below the version that fixes every advisory"),
+    # Not planted: `if rel.yanked:` in Engine.usable and the `not r.yanked` filters of _candidates / move_dependency
+    # are two nets over the same rule; removing one alone changes nothing a test can see (equivalent mutant).
+    # Removing the _candidates one is still caught (test_yanked_and_prerelease_versions_are_never_candidates).
+    ("advise.py", "if w.python and not compat.python_ok(rel, w.python):", "if False:",
+     "release that needs a newer Python recommended"),
+    ("advise.py", "if hold and not compat.fits(hold, version):", "if False:", "matrix hold ignored"),
+    ("advise.py", "if all(compat.fits(r.specifier, version) for r in limits):",
+     "if any(compat.fits(r.specifier, version) for r in limits):", "limit of one installed dependent ignored"),
+    ("advise.py", 'c <= cur or r.get("isEol") is True', 'c < cur or r.get("isEol") is True',
+     "the running Python offered as an upgrade"),
+    ("advise.py", "(eol_day and eol_day <= today)", "(eol_day and eol_day < today)",
+     "resource whose end of life is today not marked EOL"),
+    ("compat.py", "return SpecifierSet(rel.requires_python).contains(full, prereleases=True)", "return True",
+     "Requires-Python ignored"),
+    ("compat.py", "if any(t & supported for t in rel.wheels):", "if rel.wheels:",
+     "wheel for another platform accepted"),
+    ("compat.py", "if ra[0] != rb[0] or (ra[0] == 0 and ra[1] != rb[1]):", "if ra[0] != rb[0]:",
+     "0.x minor move not called MAJOR"),
+    ("deps.py", "if r.applies and r.fix_fits is False:", "if False:", "BLOCKED BY never reported"),
+    ("horizon.py", "elif review_by < today:", "elif review_by <= today:", "matrix NOT READY on its review day"),
+    ("horizon.py", "if finalized is None:", "if False:", "matrix not finalized but ready"),
+    ("horizon.py", 'out.status = "STALE" if age > stale_after else "WATCH"',
+     'out.status = "STALE" if age < stale_after else "WATCH"', "STALE and WATCH swapped"),
 ]  # fmt: skip
 
 
@@ -76,7 +105,9 @@ def snapshot(dest: Path) -> Path:
     """One copy of src/ and tests/ taken at the start: edits made while the mutants run cannot leak in."""
     shutil.copytree(ROOT / "src", dest / "src", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(ROOT / "tests", dest / "tests", ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy(ROOT / "pyproject.toml", dest)
+    # the files outside src/ and tests/ that the tests read
+    for name in ("pyproject.toml", "requirements-runtime.txt", "requirements-dev.txt", ".pre-commit-hooks.yaml"):
+        shutil.copy(ROOT / name, dest)
     return dest
 
 
