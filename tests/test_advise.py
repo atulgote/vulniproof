@@ -231,6 +231,16 @@ def test_clean_rule_skips_a_version_with_any_advisory() -> None:
     assert a.skipped[0].reason == "has 1 known advisory (GHSA-other)"
 
 
+def test_floor_is_the_highest_of_the_lowest_fixes_of_all_findings() -> None:
+    """Two advisories on one package, fixed in 1.1 and 1.3: nothing below 1.3 closes both, even when the per-version
+    advisory look-up does not mark 1.1 / 1.2 (the advisory ranges are the rule, the look-up is a second check)."""
+    world = World().release("lib", "1.0").release("lib", "1.1").release("lib", "1.2").release("lib", "1.3")
+    one, two = vuln("lib", "1.0", ["1.1"]), vuln("lib", "1.0", ["1.3"])
+    two.id = "GHSA-lib-2"
+    a = advise.Engine(world.facts(), None).advise(where({"lib": "1.0"}), "lib", "1.0", [one, two], TODAY)
+    assert (a.status, a.recommended) == ("RECOMMENDED", "1.3")
+
+
 def test_yanked_and_prerelease_versions_are_never_candidates() -> None:
     world = World().release("lib", "1.0").release("lib", "1.1", yanked=True).release("lib", "1.2rc1")
     world.release("lib", "1.2")
@@ -255,6 +265,17 @@ def test_a_package_that_needs_it_moves_with_it() -> None:
     a = recommend(world, w, vuln("lib", "1.0", ["1.1"]))
     assert a.recommended == "1.2"
     assert a.also_move == [AlsoMove(package="app", version="2.0", to="2.1", reason="app 2.0 accepts only lib<1.2")]
+
+
+def test_every_limit_of_the_dependent_release_must_accept_it() -> None:
+    """app 2.1 has two lines on lib (one with a marker that applies here); one refuses lib 1.2, so app 2.2 is next."""
+    world = World().release("lib", "1.0").release("lib", "1.1").release("lib", "1.2")
+    world.release("app", "2.0", requires=("lib<1.2",))
+    world.release("app", "2.1", requires=("lib>=1.0", 'lib<1.2; python_version >= "3"'))
+    world.release("app", "2.2", requires=("lib<2",))
+    world.vulns[("lib", "1.1")] = ["GHSA-x"]
+    a = recommend(world, where({"lib": "1.0", "app": "2.0"}, {"app": ["lib<1.2"]}), vuln("lib", "1.0", ["1.1"]))
+    assert [(m.package, m.to) for m in a.also_move] == [("app", "2.2")]
 
 
 def test_blocked_when_no_release_of_the_package_that_needs_it_accepts_it() -> None:
@@ -565,6 +586,16 @@ def test_resource_due_within_90_days_of_eol() -> None:
         TODAY + dt.timedelta(days=300),
     )
     assert pg.status == "DUE" and pg.recommended == "16.10"
+
+
+def test_resource_is_eol_on_its_end_of_life_day_even_before_the_source_says_so() -> None:
+    """15 ends 2027-11-11 and the source still says isEol false: that day it is EOL, the day before DUE."""
+    world = World()
+    world.eol["postgresql"] = pg_eol()
+    m = matrix({"postgres": MatrixResource(version="15.3", product="postgresql")})
+    (on_day,) = advise.resources(m, world.facts(), dt.date(2027, 11, 11))
+    (day_before,) = advise.resources(m, world.facts(), dt.date(2027, 11, 10))
+    assert (on_day.status, day_before.status) == ("EOL", "DUE")
 
 
 def test_resource_lookup_failure_is_unknown() -> None:
