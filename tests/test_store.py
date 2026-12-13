@@ -82,6 +82,18 @@ def test_scan_saves_the_run_in_the_project_folder(saving: None, http: HttpClient
     ]
 
 
+def test_a_later_run_never_overwrites_what_the_user_changed(saving: None, http: HttpClient, tmp_path: Path) -> None:
+    (tmp_path / "requirements.txt").write_text(REQ, encoding="utf-8")
+    main(["scan", str(tmp_path), "--no-ai", "--fail-on", "none", "-q"], http=http)
+    folder = tmp_path / "vulniproof"
+    mine = {name: f"# changed by the team: {name}\n" for name in ("README.md", ".gitignore")}
+    for name, text in mine.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    main(["scan", str(tmp_path), "--no-ai", "--fail-on", "none", "-q"], http=http)
+    assert {name: (folder / name).read_text(encoding="utf-8") for name in mine} == mine
+    assert len(runs(tmp_path)) == 2
+
+
 def test_no_store_and_the_environment_switch_write_nothing(
     saving: None, http: HttpClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
