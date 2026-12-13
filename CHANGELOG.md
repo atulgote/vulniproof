@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- `init` asks which requirement files belong to each virtual environment (or `--pair ENV=FILE[,FILE]`) and keeps
+  the answer in `settings.toml` `[environments]`. The coming dependency matrix uses it to mark a package installed
+  in an environment but in none of its files as *installed, not declared*. An environment not named is checked
+  against every requirement file. `init --force` keeps the pairing unless it is given again.
+
 ### Fixed
 
 - `scan` / `advise` with `--store DIR` (an audit that keeps the run outside the project) now record the scanned

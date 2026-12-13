@@ -383,8 +383,10 @@ Each run is saved in `vulniproof/runs/<UTC date-time>_scan_<branch>_<commit>/`: 
 ### init
 
 ```bash
-vulniproof init                          # asks: main branch, Python, platform, test command, commit choice
+vulniproof init                          # asks: main branch, Python, platform, test command, commit choice,
+                                         # then the requirement files of each virtual environment
 vulniproof init --yes --python 3.11 --platform linux-x86_64 --commit records   # no questions (CI, scripts)
+vulniproof init --yes --pair .venv=requirements.txt,requirements-dev.txt        # pairing without questions
 vulniproof init --force --commit none    # answer again
 ```
 

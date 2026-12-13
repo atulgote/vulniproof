@@ -51,3 +51,21 @@ def test_exclude_from_config_and_cli(tmp_path: Path, http: HttpClient) -> None:
     (tmp_path / "requirements.txt").write_text("packaging==26.4\n")
     assert main(["scan", str(tmp_path)], http=http) == 1  # other/ still has requests 2.19.0
     assert main(["scan", str(tmp_path), "--exclude", "other"], http=http) == 0
+
+
+def test_environment_pairing_is_read_and_normalised(tmp_path: Path) -> None:
+    (tmp_path / "vulniproof").mkdir()
+    (tmp_path / "vulniproof" / "settings.toml").write_text(
+        '[environments]\n"./.venv-hybrid/" = ["hybrid\\\\requirements.txt", "./hybrid/requirements-dev.txt"]\n',
+        encoding="utf-8",
+    )
+    cfg, _ = load(str(tmp_path))
+    assert cfg.environments == {".venv-hybrid": ["hybrid/requirements-dev.txt", "hybrid/requirements.txt"]}
+
+
+@pytest.mark.parametrize("bad", ['"../other" = ["r.txt"]', '".venv" = ["../r.txt"]', '"" = ["r.txt"]'])
+def test_environment_pairing_outside_the_project_is_an_error(tmp_path: Path, bad: str) -> None:
+    (tmp_path / "vulniproof").mkdir()
+    (tmp_path / "vulniproof" / "settings.toml").write_text(f"[environments]\n{bad}\n", encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load(str(tmp_path))

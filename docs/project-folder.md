@@ -18,7 +18,7 @@ Run it in the project (any folder of a git repository: the folder goes to the re
 vulniproof init
 ```
 
-It asks five questions; Enter keeps the value in brackets. Your answers are stored in
+It asks five questions, then one per virtual environment it finds; Enter keeps the value in brackets. Your answers are stored in
 `vulniproof/settings.toml` and are the **ground truth for every run**: vulniproof uses them instead of
 guessing, and every run records the values it used.
 
@@ -29,11 +29,21 @@ guessing, and every run records the values it used.
 | Platform it runs on | `linux-x86_64` | `advise`: which wheels exist (without it: this machine) |
 | Command that runs the tests | `pytest -q` | Recorded for people and coding agents; vulniproof never runs it |
 | Commit choice | `records` | What of `vulniproof/` is committed (section 4) |
+| Requirement files of each environment | `.venv-hybrid`: `hybrid/requirements.txt, hybrid/requirements-dev.txt` | The dependency matrix: a package installed in that environment but in none of its files is *installed, not declared* |
+
+The last question lists the requirement files it found with numbers; answer with numbers or paths. An environment
+left empty is checked against every requirement file of the project. The answers go to `[environments]`:
+
+```toml
+[environments]
+".venv" = ["requirements.txt"]
+".venv-hybrid" = ["hybrid/requirements-dev.txt", "hybrid/requirements.txt"]
+```
 
 Without a terminal (CI, a script, an agent) nothing is asked: give the answers as flags.
 
 ```bash
-vulniproof init --yes --main-branch main --python 3.11 --platform linux-x86_64 --test-command "pytest -q" --commit records
+vulniproof init --yes --main-branch main --python 3.11 --platform linux-x86_64 --test-command "pytest -q" --commit records   --pair .venv=requirements.txt --pair .venv-hybrid=hybrid/requirements.txt,hybrid/requirements-dev.txt
 ```
 
 Expected: `Wrote vulniproof/settings.toml, vulniproof/.gitignore (records), vulniproof/README.md`.

@@ -14,7 +14,7 @@ from vulniproof import __version__, advise, compat, deps, horizon, install, prog
 from vulniproof import decisions as records
 from vulniproof import policy as policy_engine
 from vulniproof.ai import a1, local
-from vulniproof.config import ConfigError, Project
+from vulniproof.config import ConfigError, Project, rel_path
 from vulniproof.config import load as load_config
 from vulniproof.http import HttpClient
 from vulniproof.model import PolicyResult, ScanResult
@@ -22,6 +22,7 @@ from vulniproof.output import cyclonedx, jsonout, markdown, sarif
 from vulniproof.progress import LOG
 from vulniproof.scan import collect, collect_specs, evaluate
 from vulniproof.sources import nvd
+from vulniproof.targets.discover import discover
 
 EXIT_OK, EXIT_POLICY, EXIT_ERROR = 0, 1, 2
 FAIL_ON = ["deadline", "none", "malicious", "kev", "critical", "high", "medium", "low", "any"]
@@ -227,6 +228,14 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["records", "all", "none"],
         default=None,
         help="records (default: readable reports + run.json committed, raw JSON and logs not), all, or none",
+    )
+    ini.add_argument(
+        "--pair",
+        action="append",
+        default=[],
+        metavar="ENV=FILE[,FILE]",
+        help="the requirement files of one environment, for the dependency matrix (repeat per environment), "
+        "e.g. .venv-hybrid=hybrid/requirements.txt,hybrid/requirements-dev.txt",
     )
     ini.add_argument("--yes", "-y", action="store_true", help="ask nothing: flags, else the defaults")
     ini.add_argument("--force", action="store_true", help="write settings.toml again even if you edited it")
@@ -618,6 +627,52 @@ def _platform_problem(value: str) -> str | None:
     return None
 
 
+def _places(root: str) -> tuple[list[str], list[str]]:
+    """The environments and requirement files of the project, relative to its root ('/' separators)."""
+    found = discover(root)
+    rel = [(kind, rel_path(os.path.relpath(p, root))) for kind, p in found]
+    return [p for k, p in rel if k == "venv"], [p for k, p in rel if k in ("requirements", "pyproject", "lockfile")]
+
+
+def _old_pairs(root: str) -> dict[str, list[str]]:
+    """init --force keeps the pairing already in settings.toml as the default answer."""
+    try:
+        cfg, _ = load_config(root)
+    except ConfigError:
+        return {}
+    return dict(cfg.environments)
+
+
+def _pair_problem(root: str, env: str, envs: list[str]) -> str | None:
+    if not env:
+        return "give it as ENV=FILE[,FILE], e.g. .venv=requirements.txt"
+    if env not in envs and not os.path.isdir(os.path.join(root, env)):
+        return f"no environment {env} in the project" + (f" (found: {', '.join(envs)})" if envs else "")
+    return None
+
+
+def _file_problem(root: str, given: str) -> str | None:
+    path = rel_path(given)
+    if os.path.isabs(path) or ".." in path.split("/") or not os.path.isfile(os.path.join(root, path)):
+        return f"no file {path} in the project (give it relative to the project root)"
+    return None
+
+
+def _picked(given: str, files: list[str]) -> str:
+    given = given.strip()
+    return files[int(given) - 1] if given.isdigit() and 1 <= int(given) <= len(files) else rel_path(given)
+
+
+def _picks_problem(root: str, answer: str, files: list[str]) -> str | None:
+    for given in (g.strip() for g in answer.split(",") if g.strip()):
+        if given.isdigit():
+            if not 1 <= int(given) <= len(files):
+                return f"{given}: give a number from 1 to {len(files)}"
+        elif problem := _file_problem(root, given):
+            return problem
+    return None
+
+
 def _init(args: argparse.Namespace) -> int:
     root = store.project_root([args.path])
     path = os.path.join(store.folder(root), store.SETTINGS)
@@ -638,6 +693,18 @@ def _init(args: argparse.Namespace) -> int:
         if (problem := check(answers[key])) and not sys.stdin.isatty():
             print(f"vulniproof: error: --{key} {answers[key]!r}: {problem}", file=sys.stderr)
             return EXIT_ERROR
+    envs, files = _places(root)
+    pairs = _old_pairs(root) if args.force else {}
+    for given in args.pair:
+        env, _, listed = given.partition("=")
+        chosen = [f for f in listed.split(",") if f.strip()]
+        problem = _pair_problem(root, rel_path(env), envs) or next(
+            (p for f in chosen if (p := _file_problem(root, f))), None
+        )
+        if problem:
+            print(f"vulniproof: error: --pair {given!r}: {problem}", file=sys.stderr)
+            return EXIT_ERROR
+        pairs[rel_path(env)] = sorted({rel_path(f) for f in chosen})
     print(f"Project folder: {store.folder(root)}")
     if sys.stdin.isatty() and not args.yes:
         print("Your answers are the ground truth for every run (Enter keeps the value in brackets).")
@@ -656,6 +723,21 @@ def _init(args: argparse.Namespace) -> int:
             "Commit choice (records / all / none)", answers["commit"],
             lambda v: None if v in store.GITIGNORE else "records, all or none",
         )  # fmt: skip
+        if envs and files:
+            print("Which requirement files belong to which environment? The dependency matrix uses this: a package")
+            print("  installed in an environment but in none of its files is 'installed, not declared'.")
+            print("  Requirement files found: " + ", ".join(f"{n}) {f}" for n, f in enumerate(files, 1)))
+            for env in envs:
+                picked = _ask(
+                    f"Files of {env} (numbers or paths, comma-separated; empty: every file)",
+                    ", ".join(pairs.get(env, [])),
+                    lambda v: _picks_problem(root, v, files),
+                )  # fmt: skip
+                chosen = sorted({_picked(f, files) for f in picked.split(",") if f.strip()})
+                if chosen:
+                    pairs[env] = chosen
+                else:
+                    pairs.pop(env, None)
     try:
         Project(**{k: v for k, v in answers.items() if k != "commit"})
     except ValueError as exc:
@@ -670,6 +752,7 @@ def _init(args: argparse.Namespace) -> int:
                 platform=answers["platform"],
                 test_command=answers["test_command"],
                 commit=answers["commit"],
+                environments=pairs,
             )
         )
     with open(os.path.join(store.folder(root), ".gitignore"), "w", encoding="utf-8", newline="\n") as fh:
@@ -677,6 +760,10 @@ def _init(args: argparse.Namespace) -> int:
     store.write_folder(root, answers["commit"])
     print(f"Wrote {store.FOLDER}/{store.SETTINGS}, {store.FOLDER}/.gitignore ({answers['commit']}), "
           f"{store.FOLDER}/{store.README}")  # fmt: skip
+    for env, chosen in sorted(pairs.items()):
+        print(f"  {env}: {', '.join(chosen)}")
+    if unpaired := [e for e in envs if e not in pairs]:
+        print(f"  checked against every requirement file: {', '.join(unpaired)}")
     if answers["commit"] != "none":
         print("If this repository is public, committed reports show which known vulnerabilities are still open.")
     print(f"Next: on the main branch ({answers['main_branch']}): vulniproof scan, then vulniproof advise.")

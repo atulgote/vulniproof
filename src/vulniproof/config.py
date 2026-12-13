@@ -150,6 +150,14 @@ class Store(BaseModel):
     commit: Literal["records", "all", "none"] = "records"
 
 
+def rel_path(value: str) -> str:
+    """A path relative to the project root as settings and the matrix write it: '/' separators, no './'."""
+    value = value.strip().replace("\\", "/")
+    while value.startswith("./"):
+        value = value[2:]
+    return value.rstrip("/")
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -165,6 +173,25 @@ class Config(BaseModel):
     ai: Ai = Field(default_factory=Ai)
     project: Project = Field(default_factory=Project)
     store: Store = Field(default_factory=Store)
+    environments: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="which requirement files belong to which environment (relative paths), for the matrix "
+        "(BR-15); an environment not named here is checked against every requirement file",
+    )
+
+    @field_validator("environments")
+    @classmethod
+    def _environments(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
+        pairs: dict[str, list[str]] = {}
+        for env, files in value.items():
+            for given in (env, *files):
+                path = rel_path(given)
+                if not path or os.path.isabs(path) or ".." in path.split("/"):
+                    raise ValueError(
+                        f"{given!r}: give a path relative to the project root, e.g. .venv or requirements.txt"
+                    )
+            pairs[rel_path(env)] = sorted({rel_path(f) for f in files})
+        return pairs
 
 
 SETTINGS_FILES = (

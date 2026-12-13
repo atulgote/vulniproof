@@ -125,3 +125,73 @@ def test_inventory_from_a_real_scan_of_a_venv_and_a_requirement_file(tmp_path: P
     assert rows["idna"].status == matrix.INSTALLED_NOT_DECLARED
     assert rows["flask"].status == matrix.DECLARED_NOT_INSTALLED
     assert rows["flask"].declared[0].pinned is False
+
+
+CIP_LIKE = {
+    ".venv": "venv",
+    ".venv-hybrid": "venv",
+    "requirements.txt": "requirements",
+    "hybrid/requirements.txt": "requirements",
+}
+CIP_PAIRS = {".venv": ["requirements.txt"], ".venv-hybrid": ["hybrid/requirements.txt"]}
+
+
+def test_a_paired_environment_is_checked_against_its_own_files_only() -> None:
+    """BR-15 with settings.toml [environments]: declared for one environment does not count for another."""
+    r = scan(
+        CIP_LIKE,
+        [
+            Component(name="httpx", version="0.28.1", location=".venv"),
+            Component(name="httpx", version="0.28.1", location=".venv-hybrid"),
+            Component(name="httpx", version="0.28.1", location="hybrid/requirements.txt", line=4),
+        ],
+    )
+    project_wide = by_name(matrix.inventory(r))["httpx"]
+    assert project_wide.status == matrix.DECLARED_AND_INSTALLED  # no pairing: any file counts
+    paired = by_name(matrix.inventory(r, CIP_PAIRS))["httpx"]
+    assert paired.status == matrix.INSTALLED_NOT_DECLARED
+    assert [(i.environment, i.declared_here) for i in paired.installed] == [(".venv", False), (".venv-hybrid", True)]
+
+
+def test_a_paired_file_names_the_environment_that_lacks_the_package() -> None:
+    r = scan(
+        CIP_LIKE,
+        [
+            Component(name="boto3", version="1.40.0", location=".venv"),
+            Component(name="boto3", version="1.40.0", location="requirements.txt", line=2),
+            Component(name="boto3", version="1.40.0", location="hybrid/requirements.txt", line=7),
+        ],
+    )
+    row = by_name(matrix.inventory(r, CIP_PAIRS))["boto3"]
+    assert row.status == matrix.DECLARED_NOT_INSTALLED
+    assert {d.file: d.not_installed_in for d in row.declared} == {
+        "hybrid/requirements.txt": [".venv-hybrid"],
+        "requirements.txt": [],
+    }
+
+
+def test_a_pin_is_compared_with_its_own_environment_when_paired() -> None:
+    r = scan(
+        CIP_LIKE,
+        [
+            Component(name="pydantic", version="2.12.0", location=".venv"),
+            Component(name="pydantic", version="2.11.7", location=".venv-hybrid"),
+            Component(name="pydantic", version="2.11.7", location="requirements.txt", line=3),
+            Component(name="pydantic", version="2.12.0", location="hybrid/requirements.txt", line=9),
+        ],
+    )
+    assert by_name(matrix.inventory(r))["pydantic"].version_differs is False  # each pin runs somewhere
+    assert by_name(matrix.inventory(r, CIP_PAIRS))["pydantic"].version_differs is True  # but crossed over
+
+
+def test_an_unnamed_environment_still_counts_every_file() -> None:
+    r = scan(
+        CIP_LIKE,
+        [
+            Component(name="rich", version="14.0.0", location=".venv"),
+            Component(name="rich", version="14.0.0", location="hybrid/requirements.txt", line=1),
+        ],
+    )
+    row = by_name(matrix.inventory(r, {".venv-hybrid": ["hybrid/requirements.txt"]}))["rich"]
+    assert row.installed[0].declared_here is True
+    assert row.status == matrix.DECLARED_NOT_INSTALLED  # hybrid's own file says rich, .venv-hybrid lacks it

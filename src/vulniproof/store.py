@@ -237,6 +237,7 @@ def settings_text(
     test_command: str = "",
     commit: str = "records",
     automatic: bool = False,
+    environments: dict[str, list[str]] | None = None,
 ) -> str:
     today = dt.date.today().isoformat()
     made = (
@@ -264,9 +265,23 @@ test_command = {_toml(test_command)}
 # records: readable reports + run.json committed, raw JSON and logs not | all | none
 commit = {_toml(commit)}
 
+{_environments_text(environments or {})}
 # [policy]
 # fail_on = "deadline"    # none | deadline | malicious | kev | critical | high | medium | low | any
 """
+
+
+def _environments_text(environments: dict[str, list[str]]) -> str:
+    head = (
+        "[environments]\n"
+        "# which requirement files belong to which environment, for the dependency matrix: a package installed in\n"
+        "# an environment but in none of its files is 'installed, not declared'. An environment not named here is\n"
+        "# checked against every requirement file of the project.\n"
+    )
+    if not environments:
+        return head + '# ".venv" = ["requirements.txt", "requirements-dev.txt"]\n'
+    lines = [f"{_toml(env)} = [{', '.join(_toml(f) for f in files)}]" for env, files in sorted(environments.items())]
+    return head + "\n".join(lines) + "\n"
 
 
 README_TEXT = """# vulniproof folder
@@ -276,7 +291,7 @@ This folder holds this project's vulnerability history, written by
 
 | File or folder | What it is |
 | --- | --- |
-| `settings.toml` | Your answers: main branch, Python, platform, test command, commit choice |
+| `settings.toml` | Your answers: main branch, Python, platform, test command, commit choice, environments |
 | `matrix.toml` | Dependency matrix: packages that move together, version holds (see below) |
 | `decisions.json` | Accepted risks and the install guard's records |
 | `runs/` | One folder per run: `<UTC date-time>_<command>_<branch>_<commit>` |

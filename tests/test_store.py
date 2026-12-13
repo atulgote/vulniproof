@@ -294,3 +294,65 @@ def test_markdown_code_span_shows_a_windows_path_as_written() -> None:
     assert r"Scanned: `C:\Projects\app`" in text and "&#92;" not in text
     res.root = "a`b"
     assert "Scanned: ``a`b``" in markdown.render(res)
+
+
+def _fake_venv(path: Path) -> None:
+    (path / "Lib" / "site-packages").mkdir(parents=True)
+    (path / "pyvenv.cfg").write_text("home = x\nversion = 3.12.6\n", encoding="utf-8")
+
+
+def test_init_pairs_environments_with_their_requirement_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """BR-15: which requirement files belong to which environment, asked once and kept in settings.toml."""
+    _fake_venv(tmp_path / ".venv")
+    _fake_venv(tmp_path / ".venv-hybrid")
+    (tmp_path / "hybrid").mkdir()
+    for name in ("requirements.txt", "hybrid/requirements.txt", "hybrid/requirements-dev.txt"):
+        (tmp_path / name).write_text("requests==2.32.5\n", encoding="utf-8")
+    pair = ".venv-hybrid=hybrid/requirements.txt,hybrid\\requirements-dev.txt"
+    assert main(["init", str(tmp_path), "--yes", "--pair", pair]) == 0
+    out = capsys.readouterr().out
+    assert ".venv-hybrid: hybrid/requirements-dev.txt, hybrid/requirements.txt" in out
+    assert "checked against every requirement file: .venv" in out
+    from vulniproof.config import load
+
+    cfg, _ = load(str(tmp_path))
+    assert cfg.environments == {".venv-hybrid": ["hybrid/requirements-dev.txt", "hybrid/requirements.txt"]}
+    # --force keeps the pairing unless it is given again
+    assert main(["init", str(tmp_path), "--yes", "--force", "--pair", ".venv=requirements.txt"]) == 0
+    assert load(str(tmp_path))[0].environments == {
+        ".venv": ["requirements.txt"],
+        ".venv-hybrid": ["hybrid/requirements-dev.txt", "hybrid/requirements.txt"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("pair", "says"),
+    [
+        (".venv=nope.txt", "no file nope.txt"),
+        (".venv-x=requirements.txt", "no environment .venv-x"),
+        ("=r.txt", "ENV=FILE"),
+    ],
+)
+def test_init_refuses_a_pairing_that_is_not_in_the_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], pair: str, says: str
+) -> None:
+    _fake_venv(tmp_path / ".venv")
+    (tmp_path / "requirements.txt").write_text("requests==2.32.5\n", encoding="utf-8")
+    assert main(["init", str(tmp_path), "--yes", "--pair", pair]) == 2
+    assert says in capsys.readouterr().err
+    assert not (tmp_path / "vulniproof" / "settings.toml").exists()
+
+
+def test_init_asks_for_the_pairing_on_a_terminal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_venv(tmp_path / ".venv")
+    (tmp_path / "requirements.txt").write_text("requests==2.32.5\n", encoding="utf-8")
+    (tmp_path / "requirements-dev.txt").write_text("pytest==8.4.2\n", encoding="utf-8")
+    answers = iter(["", "", "", "", "", "9, 2", "1, 2"])  # 9 is out of range: asked again
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _q: next(answers))
+    assert main(["init", str(tmp_path)]) == 0
+    from vulniproof.config import load
+
+    assert load(str(tmp_path))[0].environments == {".venv": ["requirements-dev.txt", "requirements.txt"]}

@@ -8,6 +8,10 @@ the environments (what really runs) and the requirement files (what is declared)
 - *installed, not declared*: in an environment, in no requirement file (requirement files are often incomplete);
 - *declared, not installed*: in a requirement file, in no scanned environment;
 - *declared, no environment scanned*: the project has requirement files only.
+
+Which files belong to which environment comes from settings.toml [environments] (`vulniproof init` asks for it).
+An environment named there is checked against its own files only; one not named is checked against every file
+of the project, and a file paired with no environment counts for the unnamed ones.
 """
 
 from __future__ import annotations
@@ -33,6 +37,9 @@ class Declared(BaseModel):
     version: str | None = Field(None, description="the pinned version, or the lowest one a range allows")
     pinned: bool = Field(False, description="True: exactly this version (==)")
     note: str = Field("", description="why no version is known, e.g. 'no version pinned or lower bound'")
+    not_installed_in: list[str] = Field(
+        default_factory=list, description="environments paired with this file that do not have the package"
+    )
 
 
 class Installed(BaseModel):
@@ -40,6 +47,9 @@ class Installed(BaseModel):
 
     environment: str = Field(description="the environment, relative, '/' separators")
     version: str
+    declared_here: bool = Field(
+        False, description="declared in a requirement file of this environment (settings.toml [environments])"
+    )
 
 
 class InventoryRow(BaseModel):
@@ -54,10 +64,16 @@ class InventoryRow(BaseModel):
     )
 
 
-def inventory(result: ScanResult) -> list[InventoryRow]:
-    """Every package of a scan, sorted by name. Environments and declarations come from the scan's targets."""
+def inventory(result: ScanResult, pairs: dict[str, list[str]] | None = None) -> list[InventoryRow]:
+    """Every package of a scan, sorted by name. Environments and declarations come from the scan's targets;
+    `pairs`: settings.toml [environments], environment -> its requirement files."""
+    pairs = pairs or {}
     kinds = {t.path: t.kind for t in result.targets}
     envs = {path for path, kind in kinds.items() if kind in ENVIRONMENT_KINDS}
+
+    def covers(env: str, file: str) -> bool:
+        return env not in pairs or file in pairs[env]
+
     rows: dict[str, InventoryRow] = {}
 
     def row(name: str) -> InventoryRow:
@@ -78,20 +94,29 @@ def inventory(result: ScanResult) -> list[InventoryRow]:
     for entry in rows.values():
         entry.installed.sort(key=lambda i: (i.environment, i.version))
         entry.declared.sort(key=lambda d: (d.file, d.line or 0))
-        entry.status = _status(entry, bool(envs))
-        installed = {i.version for i in entry.installed}
-        entry.version_differs = bool(installed) and any(
-            d.pinned and d.version and d.version not in installed for d in entry.declared
+        have = {i.environment: i.version for i in entry.installed}
+        for i in entry.installed:
+            i.declared_here = any(covers(i.environment, d.file) for d in entry.declared)
+        for d in entry.declared:
+            d.not_installed_in = sorted(e for e in envs if e in pairs and d.file in pairs[e] and e not in have)
+        entry.version_differs = any(
+            d.pinned
+            and d.version
+            and (seen := {v for e, v in have.items() if covers(e, d.file)})
+            and d.version not in seen
+            for d in entry.declared
         )
+        entry.status = _status(entry, bool(envs))
     return [rows[name] for name in sorted(rows)]
 
 
 def _status(entry: InventoryRow, any_environment: bool) -> str:
-    if entry.installed and entry.declared:
-        return DECLARED_AND_INSTALLED
-    if entry.installed:
+    """The flag that needs action comes first: a package running somewhere without a declaration."""
+    if any(not i.declared_here for i in entry.installed):
         return INSTALLED_NOT_DECLARED
-    return DECLARED_NOT_INSTALLED if any_environment else DECLARED_NO_ENVIRONMENT
+    if any(d.not_installed_in for d in entry.declared) or (entry.declared and not entry.installed):
+        return DECLARED_NOT_INSTALLED if any_environment else DECLARED_NO_ENVIRONMENT
+    return DECLARED_AND_INSTALLED
 
 
 def _is_name(text: str) -> bool:
