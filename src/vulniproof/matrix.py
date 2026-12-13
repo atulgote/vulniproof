@@ -16,9 +16,24 @@ of the project, and a file paired with no environment counts for the unnamed one
 
 from __future__ import annotations
 
+import urllib.parse
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
+
+from packaging.specifiers import SpecifierSet
+from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
 
+from vulniproof.deps import TOOLING, _applies, _fits, _requirement
+from vulniproof.http import HttpClient, HttpError
 from vulniproof.model import ScanResult
+from vulniproof.names import normalize
+
+Lookup = Callable[[str, str], "list[str] | None"]
+"""(package, version) -> its Requires-Dist on PyPI; None: the look-up failed."""
+
+PYPI_VERSION = "https://pypi.org/pypi/{name}/{version}/json"
 
 DECLARED_AND_INSTALLED = "declared and installed"
 INSTALLED_NOT_DECLARED = "installed, not declared"
@@ -102,12 +117,20 @@ def inventory(result: ScanResult, pairs: dict[str, list[str]] | None = None) -> 
         entry.version_differs = any(
             d.pinned
             and d.version
-            and (seen := {v for e, v in have.items() if covers(e, d.file)})
-            and d.version not in seen
+            and (seen := [v for e, v in have.items() if covers(e, d.file)])
+            and not any(_same(d.version, v) for v in seen)
             for d in entry.declared
         )
         entry.status = _status(entry, bool(envs))
     return [rows[name] for name in sorted(rows)]
+
+
+def _same(pin: str, installed: str) -> bool:
+    """`==pin` accepts the installed version (PEP 440: 2.6.0 accepts 2.6.0+cpu)."""
+    try:
+        return SpecifierSet(f"=={pin}").contains(Version(installed), prereleases=True)
+    except (InvalidVersion, ValueError):
+        return pin == installed
 
 
 def _status(entry: InventoryRow, any_environment: bool) -> str:
@@ -122,3 +145,202 @@ def _status(entry: InventoryRow, any_environment: bool) -> str:
 def _is_name(text: str) -> bool:
     """An unparsable line keeps its text as the name; only real package names become matrix rows."""
     return bool(text) and all(ch.isalnum() or ch in "-_." for ch in text)
+
+
+# ---------------------------------------------------------------- ties and groups (BR-10, step 2)
+
+
+class Tie(BaseModel):
+    """`package` requires `requires` within `limit`, in one place."""
+
+    package: str
+    version: str = Field(description="the version of `package` that states the limit")
+    requires: str
+    limit: str = Field(description="the version range, e.g. '>=0.21,<0.22'; 'any version' when none")
+    where: str = Field(description="the environment, or the requirement file when the tie comes from PyPI")
+    source: Literal["installed", "pypi"] = Field(
+        description="installed: the environment's own metadata (offline); pypi: PyPI requires_dist of the declared "
+        "version (a requirement-only package, D4)"
+    )
+    holds: bool | None = Field(
+        description="the version of `requires` in that place is inside the limit; None: its version is not known"
+    )
+    tight: bool = Field(description="an exact pin or one release series (e.g. ==2.5.1, ~=4.4, >=0.21,<0.22)")
+
+
+class Group(BaseModel):
+    """Packages that move together: changing one means changing the others."""
+
+    name: str
+    packages: list[str]
+    places: list[str] = Field(description="environments or requirement files; empty: everywhere (team rule)")
+    reasons: list[str]
+
+
+class Matrix(BaseModel):
+    """The matrix content of one scan (the file, its header and its history come with VP-103)."""
+
+    rows: list[InventoryRow]
+    ties: list[Tie]
+    groups: list[Group]
+    pairs: dict[str, list[str]] = Field(description="settings.toml [environments] used")
+    lookups_failed: list[str] = Field(default_factory=list, description="PyPI look-ups that failed: ties unknown")
+
+
+def tight(spec: str | SpecifierSet) -> bool:
+    """An exact pin or one minor series: ==2.5.1, ===x, ==2.5.*, ~=4.4.0, >=0.21,<0.22. Not tight: ~=3.0 or ==3.*
+    (a whole major series), >=2.0,<3."""
+    spec = SpecifierSet(str(spec))
+    for s in spec:
+        parts = len(s.version.removesuffix(".*").split("."))
+        if s.operator == "===" or (s.operator == "==" and (not s.version.endswith(".*") or parts >= 2)):
+            return True
+        if s.operator == "~=" and parts >= 3:
+            return True
+    low = [s for s in spec if s.operator in (">=", ">")]
+    high = [s for s in spec if s.operator in ("<", "<=")]
+    if not (low and high):
+        return False
+    try:
+        lo, hi = Version(low[0].version).release, Version(high[0].version).release
+    except InvalidVersion:
+        return False
+    lo, hi = (*lo, 0)[:2], (*hi, 0)[:2]
+    return hi[0] == lo[0] and hi[1] <= lo[1] + 1
+
+
+def pypi_lookup(http: HttpClient) -> Lookup:
+    """Requires-Dist of one version from PyPI, kept for the run."""
+    seen: dict[tuple[str, str], list[str] | None] = {}
+
+    def lookup(name: str, version: str) -> list[str] | None:
+        if (name, version) not in seen:
+            url = PYPI_VERSION.format(name=urllib.parse.quote(name, safe=""), version=urllib.parse.quote(version))
+            try:
+                doc = http.get_json(url)
+                info = doc.get("info") if isinstance(doc, dict) else None
+                rd = info.get("requires_dist") if isinstance(info, dict) else None
+                seen[(name, version)] = [str(r) for r in rd] if isinstance(rd, list) else []
+            except HttpError:
+                seen[(name, version)] = None
+        return seen[(name, version)]
+
+    return lookup
+
+
+def _env_ties(graph: dict[str, dict[str, dict[str, object]]]) -> list[Tie]:
+    out = []
+    for env, packages in graph.items():
+        for name, entry in packages.items():
+            texts = entry.get("requires")
+            for text in texts if isinstance(texts, list) else []:
+                req = _requirement(str(text))
+                if req is None or not _applies(req) or (dep := normalize(req.name)) not in packages or dep == name:
+                    continue
+                out.append(
+                    Tie(
+                        package=name,
+                        version=str(entry.get("version", "")),
+                        requires=dep,
+                        limit=str(req.specifier) or "any version",
+                        where=env,
+                        source="installed",
+                        holds=_fits(req, str(packages[dep].get("version", ""))),
+                        tight=tight(req.specifier),
+                    )
+                )
+    return out
+
+
+def _pypi_ties(rows: list[InventoryRow], lookup: Lookup) -> tuple[list[Tie], list[str]]:
+    """Ties of packages declared in requirement files and installed nowhere, between declared packages (D4)."""
+    declared: dict[str, dict[str, Declared]] = {}
+    for row in rows:
+        for d in row.declared:
+            declared.setdefault(d.file, {}).setdefault(row.package, d)
+    asks = sorted({(row.package, d.version) for row in rows if not row.installed for d in row.declared if d.version})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        answers = dict(zip(asks, pool.map(lambda a: lookup(*a), asks), strict=True))
+    failed = [f"PyPI {name} {version}" for (name, version), got in answers.items() if got is None]
+    out = []
+    for file, here in declared.items():
+        for name, d in here.items():
+            for text in answers.get((name, d.version or "")) or []:
+                req = _requirement(text)
+                if req is None or not _applies(req) or (dep := normalize(req.name)) not in here or dep == name:
+                    continue
+                other = here[dep]
+                out.append(
+                    Tie(
+                        package=name,
+                        version=d.version or "",
+                        requires=dep,
+                        limit=str(req.specifier) or "any version",
+                        where=file,
+                        source="pypi",
+                        holds=_fits(req, other.version) if other.pinned and other.version else None,
+                        tight=tight(req.specifier),
+                    )
+                )
+    return out, failed
+
+
+def groups(ties: list[Tie], result: ScanResult) -> list[Group]:
+    """Move-together groups: tight ties (not tooling), advise's also-move sets, and the team's groups (D5)."""
+    parent: dict[tuple[str, str], tuple[str, str]] = {}
+    why: dict[tuple[str, str], set[str]] = {}
+
+    def find(x: tuple[str, str]) -> tuple[str, str]:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def join(place: str, a: str, b: str, reason: str) -> None:
+        ra, rb = find((place, a)), find((place, b))
+        parent[ra] = rb
+        why.setdefault(rb, set()).update(why.pop(ra, set()) if ra != rb else set())
+        why[rb].add(reason)
+
+    for t in ties:
+        if t.tight and t.package not in TOOLING and t.requires not in TOOLING:
+            join(t.where, t.package, t.requires, f"{t.package} requires {t.requires} {t.limit}")
+    for a in result.advice:
+        for m in a.also_move:
+            join(a.location, a.package, m.package, f"advise: {a.package} {a.recommended} moves {m.package} to {m.to}")
+    members: dict[tuple[str, str], list[str]] = {}
+    for place, name in list(parent):
+        members.setdefault(find((place, name)), []).append(name)
+    merged: dict[frozenset[str], Group] = {}
+    for root, found in members.items():
+        key = frozenset(found)
+        g = merged.setdefault(key, Group(name="", packages=sorted(found), places=[], reasons=[]))
+        g.places = sorted({*g.places, root[0]})
+        g.reasons = sorted({*g.reasons, *why.get(root, set())})
+    out = list(merged.values())
+    for g in out:
+        g.name = f"tied-{g.packages[0]}"
+    if result.matrix:
+        for name, mg in sorted(result.matrix.groups.items()):
+            out.append(Group(name=name, packages=sorted(mg.packages), places=sorted(mg.locations),
+                             reasons=["team rule (vulniproof/matrix.toml)"]))  # fmt: skip
+    names: set[str] = set()
+    for g in sorted(out, key=lambda g: (g.name, g.packages, g.places)):
+        base, n = g.name, 2
+        while g.name in names:
+            g.name, n = f"{base}-{n}", n + 1
+        names.add(g.name)
+    return sorted(out, key=lambda g: g.name)
+
+
+def build(result: ScanResult, pairs: dict[str, list[str]] | None = None, lookup: Lookup | None = None) -> Matrix:
+    """The matrix of one scan. `lookup`: PyPI for requirement-only packages (None: offline, those ties unknown)."""
+    rows = inventory(result, pairs)
+    ties = _env_ties(result._graph)
+    failed: list[str] = []
+    if lookup is not None:
+        more, failed = _pypi_ties(rows, lookup)
+        ties += more
+    ties.sort(key=lambda t: (t.where, t.package, t.requires))
+    return Matrix(rows=rows, ties=ties, groups=groups(ties, result), pairs=dict(pairs or {}), lookups_failed=failed)

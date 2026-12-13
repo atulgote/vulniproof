@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from vulniproof import matrix
-from vulniproof.model import Component, ScanResult, TargetInfo, Unchecked
+from vulniproof.model import Advice, AlsoMove, Component, MatrixGroup, MatrixInfo, ScanResult, TargetInfo, Unchecked
 from vulniproof.scan import collect
 
 
@@ -195,3 +197,148 @@ def test_an_unnamed_environment_still_counts_every_file() -> None:
     row = by_name(matrix.inventory(r, {".venv-hybrid": ["hybrid/requirements.txt"]}))["rich"]
     assert row.installed[0].declared_here is True
     assert row.status == matrix.DECLARED_NOT_INSTALLED  # hybrid's own file says rich, .venv-hybrid lacks it
+
+
+# ---------------------------------------------------------------- ties and groups (BR-10)
+
+
+@pytest.mark.parametrize(
+    ("spec", "is_tight"),
+    [
+        ("==2.5.1", True),
+        ("~=4.4.0", True),
+        ("==2.5.*", True),
+        ("===1.0", True),
+        ("~=3.0", False),
+        ("==2.*", False),
+        (">=0.21,<0.22", True),
+        (">=4.41.0,<4.42", True),
+        (">=2.0,<3", False),
+        (">=1.26", False),
+        ("<0.22", False),
+        ("", False),
+    ],
+)
+def test_tight_is_an_exact_pin_or_one_release_series(spec: str, is_tight: bool) -> None:
+    assert matrix.tight(spec) is is_tight
+
+
+def env_scan(graph: dict[str, dict[str, tuple[str, list[str]]]]) -> ScanResult:
+    r = scan({env: "venv" for env in graph}, [
+        Component(name=n, version=v, location=env) for env, pkgs in graph.items() for n, (v, _) in pkgs.items()
+    ])  # fmt: skip
+    r._graph.update(
+        {env: {n: {"version": v, "requires": req} for n, (v, req) in pkgs.items()} for env, pkgs in graph.items()}
+    )
+    return r
+
+
+TORCH = {
+    "torch": ("2.5.1", ["triton==3.1.0", "filelock", "sympy>=1.13; python_version >= '3.9'"]),
+    "triton": ("3.1.0", []),
+    "torchvision": ("0.20.1", ["torch==2.5.1", "numpy"]),
+    "filelock": ("3.16.1", []),
+    "sympy": ("1.13.1", []),
+    "numpy": ("2.1.3", []),
+    "transformers": ("4.46.3", ["tokenizers<0.21,>=0.20", "numpy>=1.17"]),
+    "tokenizers": ("0.21.0", []),
+    "pip": ("24.3", []),
+    "setuptools": ("75.0", ["pip==24.3"]),
+}
+
+
+def test_ties_come_from_the_environments_metadata_with_whether_they_hold() -> None:
+    m = matrix.build(env_scan({".venv": TORCH}))
+    ties = {(t.package, t.requires): t for t in m.ties}
+    assert ties[("torchvision", "torch")].limit == "==2.5.1" and ties[("torchvision", "torch")].holds is True
+    assert ties[("torch", "filelock")].limit == "any version" and ties[("torch", "filelock")].tight is False
+    broken = ties[("transformers", "tokenizers")]  # installed 0.21.0, transformers needs <0.21
+    assert broken.holds is False and broken.tight is True and broken.source == "installed"
+    assert all(t.where == ".venv" for t in m.ties)
+
+
+def test_tight_ties_form_move_together_groups_and_tooling_never_does() -> None:
+    m = matrix.build(env_scan({".venv": TORCH}))
+    sets = {tuple(g.packages) for g in m.groups}
+    assert ("torch", "torchvision", "triton") in sets
+    assert ("tokenizers", "transformers") in sets
+    assert not any("numpy" in g.packages or "pip" in g.packages for g in m.groups)  # loose ties and tooling
+    torch = next(g for g in m.groups if "torch" in g.packages)
+    assert torch.name == "tied-torch" and torch.places == [".venv"]
+    assert "torchvision requires torch ==2.5.1" in torch.reasons
+
+
+def test_the_same_group_in_two_environments_is_one_group_with_both_places() -> None:
+    m = matrix.build(env_scan({".venv": TORCH, ".venv-hybrid": TORCH}))
+    torch = [g for g in m.groups if "torch" in g.packages]
+    assert len(torch) == 1 and torch[0].places == [".venv", ".venv-hybrid"]
+
+
+def test_advise_also_move_and_team_groups_are_in_the_matrix() -> None:
+    r = env_scan({".venv": TORCH})
+    also = [AlsoMove(package="filelock", version="3.16.1", to="3.17.0", reason="r")]
+    r.advice = [Advice(location=".venv", package="numpy", version="2.1.3", status="RECOMMENDED", recommended="2.2.0",
+                       also_move=also)]  # fmt: skip
+    r.matrix = MatrixInfo(path="vulniproof/matrix.toml", sha256="x", ready=True,
+                          groups={"cuda-stack": MatrixGroup(packages=["torch", "nvidia-cudnn-cu12"])})  # fmt: skip
+    groups = {g.name: g for g in matrix.build(r).groups}
+    assert groups["tied-filelock"].packages == ["filelock", "numpy"]
+    assert groups["tied-filelock"].reasons == ["advise: numpy 2.2.0 moves filelock to 3.17.0"]
+    assert groups["cuda-stack"].places == [] and groups["cuda-stack"].reasons == ["team rule (vulniproof/matrix.toml)"]
+
+
+def test_requirement_only_packages_get_their_ties_from_pypi() -> None:
+    """D4: no environment scanned (Mind2Web): ties of declared packages come from PyPI, marked so."""
+    r = scan(
+        {"requirements.txt": "requirements"},
+        [
+            Component(name="accelerate", version="0.20.3", location="requirements.txt", line=1),
+            Component(name="torch", version="2.0.1", location="requirements.txt", line=2),
+            Component(name="transformers", version="4.30.2", location="requirements.txt", line=3, pinned=False),
+        ],
+    )
+    asked: list[tuple[str, str]] = []
+
+    def lookup(name: str, version: str) -> list[str] | None:
+        asked.append((name, version))
+        return {
+            "accelerate": ["torch>=1.6.0", "numpy>=1.17", "pytest; extra == 'test'"],
+            "torch": ["filelock"],
+        }.get(name)
+
+    m = matrix.build(r, lookup=lookup)
+    assert sorted(asked) == [("accelerate", "0.20.3"), ("torch", "2.0.1"), ("transformers", "4.30.2")]
+    assert [(t.package, t.requires, t.limit, t.where, t.source, t.holds) for t in m.ties] == [
+        ("accelerate", "torch", ">=1.6.0", "requirements.txt", "pypi", True)
+    ]
+    assert m.lookups_failed == ["PyPI transformers 4.30.2"]
+    assert matrix.build(r).ties == []  # offline: none, nothing asked
+
+
+def test_ties_from_a_real_scan_of_installed_metadata(tmp_path: Path) -> None:
+    sp = tmp_path / ".venv" / "Lib" / "site-packages"
+    sp.mkdir(parents=True)
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("home = x\nversion = 3.12.6\n", encoding="utf-8")
+    for name, version, requires in (("torchvision", "0.20.1", ["torch==2.5.1"]), ("torch", "2.5.1", [])):
+        d = sp / f"{name}-{version}.dist-info"
+        d.mkdir()
+        head = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+        (d / "METADATA").write_text(head + "".join(f"Requires-Dist: {x}\n" for x in requires), encoding="utf-8")
+    m = matrix.build(collect([str(tmp_path)]))
+    assert [(t.package, t.requires, t.holds) for t in m.ties] == [("torchvision", "torch", True)]
+    assert [g.packages for g in m.groups] == [["torch", "torchvision"]]
+
+
+def test_a_local_version_label_is_not_a_different_version() -> None:
+    """CIP: torch 2.6.0+cpu installed, torch==2.6.0 pinned: pip accepts it, so the matrix does too."""
+    r = scan(
+        {".venv": "venv", "requirements-ai.txt": "requirements"},
+        [
+            Component(name="torch", version="2.6.0+cpu", location=".venv"),
+            Component(name="torch", version="2.6.0", location="requirements-ai.txt", line=4),
+            Component(name="pyyaml", version="6.0.3", location=".venv"),
+            Component(name="pyyaml", version="6.0.2", location="requirements-ai.txt", line=5),
+        ],
+    )
+    rows = by_name(matrix.inventory(r))
+    assert rows["torch"].version_differs is False and rows["pyyaml"].version_differs is True
