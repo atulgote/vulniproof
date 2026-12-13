@@ -374,3 +374,28 @@ def test_pulled_in_counts_only_what_is_declared_for_that_environment() -> None:
     row = by_name(matrix.inventory(r, {".venv": [], ".venv-hybrid": ["hybrid/requirements.txt"]}))["starlette"]
     assert [(i.environment, i.pulled_in_by) for i in row.installed] == [(".venv", []), (".venv-hybrid", ["fastapi"])]
     assert row.status == matrix.INSTALLED_NOT_DECLARED  # in .venv nothing declared needs it
+
+
+def test_a_package_pulled_in_through_an_extra_is_pulled_in() -> None:
+    """CIP: jupyter-events needs jsonschema[format-nongpl]; that extra needs webcolors. An extra nobody asks for
+    pulls in nothing."""
+    r = env_scan(
+        {
+            ".venv": {
+                "jupyter-events": ("0.12.0", ["jsonschema[format-nongpl]>=4.18.0"]),
+                "jsonschema": (
+                    "4.25.1",
+                    ["attrs>=22.2.0", "webcolors>=24.6.0; extra == 'format-nongpl'", "rfc3987; extra == 'format'"],
+                ),
+                "attrs": ("25.4.0", []),
+                "webcolors": ("25.10.0", []),
+                "rfc3987": ("1.3.8", []),
+            }
+        }
+    )
+    r.targets.append(TargetInfo(kind="requirements", path="requirements.txt"))
+    r.components.append(Component(name="jupyter-events", version="0.12.0", location="requirements.txt", line=1))
+    rows = by_name(matrix.inventory(r))
+    assert rows["webcolors"].installed[0].pulled_in_by == ["jupyter-events"]
+    assert rows["attrs"].status == matrix.INSTALLED_PULLED_IN
+    assert rows["rfc3987"].status == matrix.INSTALLED_NOT_DECLARED

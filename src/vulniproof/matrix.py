@@ -24,11 +24,13 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
+from packaging.markers import default_environment
+from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
 
-from vulniproof.deps import TOOLING, _applies, _fits, _reach, _requirement, direct
+from vulniproof.deps import TOOLING, _applies, _fits, _requirement
 from vulniproof.http import HttpClient, HttpError
 from vulniproof.model import ScanResult
 from vulniproof.names import normalize
@@ -143,12 +145,47 @@ def _pulled_in(rows: dict[str, InventoryRow], graph: dict[str, dict[str, dict[st
         for i in entry.installed:
             if i.declared_here and i.environment in declared:
                 declared[i.environment].add(entry.package)
-    reach = {env: _reach(direct(packages)) for env, packages in graph.items()}
+    needs = {env: {d: _needs(packages, d) for d in declared[env]} for env, packages in graph.items()}
     for entry in rows.values():
         for i in entry.installed:
-            if not i.declared_here and i.environment in reach:
-                needs = reach[i.environment]
-                i.pulled_in_by = sorted(d for d in declared[i.environment] if entry.package in needs.get(d, set()))
+            if not i.declared_here and i.environment in needs:
+                reach = needs[i.environment]
+                i.pulled_in_by = sorted(d for d, got in reach.items() if entry.package in got)
+
+
+def _needs(packages: dict[str, dict[str, object]], start: str) -> set[str]:
+    """Every installed package `start` needs, directly or through others, following the extras a requirement asks
+    for (jupyter-events needs jsonschema[format-nongpl], and that extra needs webcolors)."""
+    seen: set[tuple[str, frozenset[str]]] = set()
+    found: set[str] = set()
+    todo = [(start, frozenset[str]())]
+    while todo:
+        name, extras = todo.pop()
+        if (name, extras) in seen or name not in packages:
+            continue
+        seen.add((name, extras))
+        texts = packages[name].get("requires")
+        for text in texts if isinstance(texts, list) else []:
+            req = _requirement(str(text))
+            if req is None or not _applies_with(req, extras) or (dep := normalize(req.name)) not in packages:
+                continue
+            found.add(dep)
+            todo.append((dep, frozenset(normalize(e) for e in req.extras)))
+    found.discard(start)
+    return found
+
+
+def _applies_with(req: Requirement, extras: frozenset[str]) -> bool:
+    if req.marker is None:
+        return True
+    env: dict[str, str] = {k: str(v) for k, v in default_environment().items()}
+    for extra in ("", *sorted(extras)):
+        try:
+            if req.marker.evaluate({**env, "extra": extra}):
+                return True
+        except Exception:  # an unknown marker variable: count it as applying (the safe reading)
+            return True
+    return False
 
 
 def _same(pin: str, installed: str) -> bool:
