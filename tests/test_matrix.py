@@ -342,3 +342,35 @@ def test_a_local_version_label_is_not_a_different_version() -> None:
     )
     rows = by_name(matrix.inventory(r))
     assert rows["torch"].version_differs is False and rows["pyyaml"].version_differs is True
+
+
+def test_an_undeclared_package_is_pulled_in_or_on_its_own() -> None:
+    """Owner 2026-12-13: split 'installed, not declared' into pulled in by a declared package (directly or through
+    others) and installed on its own (nothing declared needs it: an outside install, BR-12)."""
+    r = env_scan(
+        {
+            ".venv": {
+                "fastapi": ("0.115.0", ["starlette<0.39,>=0.37"]),
+                "starlette": ("0.38.6", ["anyio>=3.4"]),
+                "anyio": ("4.6.0", []),
+                "ipython": ("8.29.0", []),
+            }
+        }
+    )
+    r.targets.append(TargetInfo(kind="requirements", path="requirements.txt"))
+    r.components.append(Component(name="fastapi", version="0.115.0", location="requirements.txt", line=1))
+    rows = by_name(matrix.inventory(r))
+    assert rows["fastapi"].status == matrix.DECLARED_AND_INSTALLED
+    assert rows["starlette"].status == matrix.INSTALLED_PULLED_IN
+    assert rows["anyio"].installed[0].pulled_in_by == ["fastapi"]  # through starlette
+    assert rows["ipython"].status == matrix.INSTALLED_NOT_DECLARED and rows["ipython"].installed[0].pulled_in_by == []
+
+
+def test_pulled_in_counts_only_what_is_declared_for_that_environment() -> None:
+    pkgs = {"fastapi": ("0.115.0", ["starlette>=0.37"]), "starlette": ("0.38.6", [])}
+    r = env_scan({".venv": pkgs, ".venv-hybrid": pkgs})
+    r.targets.append(TargetInfo(kind="requirements", path="hybrid/requirements.txt"))
+    r.components.append(Component(name="fastapi", version="0.115.0", location="hybrid/requirements.txt", line=1))
+    row = by_name(matrix.inventory(r, {".venv": [], ".venv-hybrid": ["hybrid/requirements.txt"]}))["starlette"]
+    assert [(i.environment, i.pulled_in_by) for i in row.installed] == [(".venv", []), (".venv-hybrid", ["fastapi"])]
+    assert row.status == matrix.INSTALLED_NOT_DECLARED  # in .venv nothing declared needs it

@@ -5,7 +5,10 @@ branch with it come on top. Step 1 (BR-15): the inventory, every package in ever
 the environments (what really runs) and the requirement files (what is declared), with the flags
 
 - *declared and installed*: in an environment and in at least one requirement file;
-- *installed, not declared*: in an environment, in no requirement file (requirement files are often incomplete);
+- *installed, pulled in by a declared package*: not in a requirement file, but a declared package of the same
+  environment needs it (directly or through others): kept, nothing to do;
+- *installed on its own, not declared*: in an environment, in no requirement file, and nothing declared needs it
+  (an install from outside the requirement files, BR-12);
 - *declared, not installed*: in a requirement file, in no scanned environment;
 - *declared, no environment scanned*: the project has requirement files only.
 
@@ -25,7 +28,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
 
-from vulniproof.deps import TOOLING, _applies, _fits, _requirement
+from vulniproof.deps import TOOLING, _applies, _fits, _reach, _requirement, direct
 from vulniproof.http import HttpClient, HttpError
 from vulniproof.model import ScanResult
 from vulniproof.names import normalize
@@ -36,7 +39,8 @@ Lookup = Callable[[str, str], "list[str] | None"]
 PYPI_VERSION = "https://pypi.org/pypi/{name}/{version}/json"
 
 DECLARED_AND_INSTALLED = "declared and installed"
-INSTALLED_NOT_DECLARED = "installed, not declared"
+INSTALLED_PULLED_IN = "installed, pulled in by a declared package"
+INSTALLED_NOT_DECLARED = "installed on its own, not declared"
 DECLARED_NOT_INSTALLED = "declared, not installed"
 DECLARED_NO_ENVIRONMENT = "declared, no environment scanned"
 
@@ -64,6 +68,11 @@ class Installed(BaseModel):
     version: str
     declared_here: bool = Field(
         False, description="declared in a requirement file of this environment (settings.toml [environments])"
+    )
+    pulled_in_by: list[str] = Field(
+        default_factory=list,
+        description="not declared here: the declared packages of this environment that need it, directly or through "
+        "others (empty: installed on its own)",
     )
 
 
@@ -121,8 +130,25 @@ def inventory(result: ScanResult, pairs: dict[str, list[str]] | None = None) -> 
             and not any(_same(d.version, v) for v in seen)
             for d in entry.declared
         )
+    _pulled_in(rows, result._graph)
+    for entry in rows.values():
         entry.status = _status(entry, bool(envs))
     return [rows[name] for name in sorted(rows)]
+
+
+def _pulled_in(rows: dict[str, InventoryRow], graph: dict[str, dict[str, dict[str, object]]]) -> None:
+    """For each package installed but not declared in an environment: the declared packages that need it there."""
+    declared: dict[str, set[str]] = {env: set() for env in graph}
+    for entry in rows.values():
+        for i in entry.installed:
+            if i.declared_here and i.environment in declared:
+                declared[i.environment].add(entry.package)
+    reach = {env: _reach(direct(packages)) for env, packages in graph.items()}
+    for entry in rows.values():
+        for i in entry.installed:
+            if not i.declared_here and i.environment in reach:
+                needs = reach[i.environment]
+                i.pulled_in_by = sorted(d for d in declared[i.environment] if entry.package in needs.get(d, set()))
 
 
 def _same(pin: str, installed: str) -> bool:
@@ -134,11 +160,13 @@ def _same(pin: str, installed: str) -> bool:
 
 
 def _status(entry: InventoryRow, any_environment: bool) -> str:
-    """The flag that needs action comes first: a package running somewhere without a declaration."""
-    if any(not i.declared_here for i in entry.installed):
+    """The flag that needs action comes first: a package running somewhere that nothing declared needs."""
+    if any(not i.declared_here and not i.pulled_in_by for i in entry.installed):
         return INSTALLED_NOT_DECLARED
     if any(d.not_installed_in for d in entry.declared) or (entry.declared and not entry.installed):
         return DECLARED_NOT_INSTALLED if any_environment else DECLARED_NO_ENVIRONMENT
+    if any(not i.declared_here for i in entry.installed):
+        return INSTALLED_PULLED_IN
     return DECLARED_AND_INSTALLED
 
 
