@@ -84,7 +84,8 @@ def test_lookalike_found(name: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["requests", "pydash", "pytest-env", "torchx", "types-requests", "pyaml", "httpx2", "ruff", "rich"]
+    "name",
+    ["requests", "pydash", "pytest-env", "torchx", "types-requests", "pyaml", "httpx2", "ruff", "rich", "tensorboardX"],
 )
 def test_lookalike_not_raised_for_real_names(name: str) -> None:
     assert lookalike(name) is None

@@ -49,6 +49,6 @@ POPULAR: frozenset[str] = frozenset(
     faker hypothesis responses vcrpy factory-boy unstructured pypdf pypdf2 pdfminer-six pymupdf python-docx
     python-pptx jsonlines arrow pendulum humanize colorlog pyodbc cx-oracle oracledb boto3-stubs
     types-requests types-pyyaml setuptools-rust maturin pyaml
-    httpx2 httpcore2 psycopg-binary uri-template
+    httpx2 httpcore2 psycopg-binary uri-template tensorboardx
     """.split()  # noqa: SIM905 - a word list is easier to review than a quoted list
 )

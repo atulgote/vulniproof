@@ -565,13 +565,26 @@ def _pip(w: Where, lines: list[str], runner: Runner) -> tuple[bool | None, str, 
 
 
 def _excerpt(out: str) -> str:
+    # pip's "Ignored the following versions that require a different python version: ..." is information and can
+    # be 1,000+ characters; kept, it pushed the real reason past the cut (T2, Mind2Web). Long version lists shrink.
     keep = [
-        ln.strip()
+        _FROM_VERSIONS.sub(_short_versions, ln.strip())[:300]
         for ln in out.splitlines()
         if re.search(r"conflict|cannot install|requires|because|error|no matching", ln, re.I)
+        and not re.search(r"ignored the following versions", ln, re.I)
     ]
     text = " | ".join(keep[-8:]) or (out.strip().splitlines() or ["pip failed without a message"])[-1]
     return text[:900]
+
+
+_FROM_VERSIONS = re.compile(r"\(from versions: ([^)]*)\)")
+
+
+def _short_versions(m: re.Match[str]) -> str:
+    versions = [v.strip() for v in m.group(1).split(",") if v.strip()]
+    if len(versions) <= 6:
+        return m.group(0)
+    return f"(from versions: {', '.join(versions[:3])}, ... {', '.join(versions[-2:])}; {len(versions)} in all)"
 
 
 def _set(w: Where, facts: Facts, changes: dict[str, str]) -> tuple[list[str], list[str]]:
