@@ -5,7 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- `scan` / `advise` with `--store DIR` (an audit that keeps the run outside the project) now record the scanned
+  project's branch, commit and name in `run.json` and in the run folder's name; before, they read git in DIR and
+  saved the run as `no-git`. The log names the scanned project and says that nothing is written there.
 
 ## 0.1.0rc3 (release candidate; date set when the maintainer tags it)
 

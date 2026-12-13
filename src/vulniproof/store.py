@@ -329,6 +329,7 @@ class Run:
     started: dt.datetime
     path: str = ""
     created: list[str] = field(default_factory=list)
+    scanned: str = ""  # the scanned project's root (git top level); differs from root only with --store DIR
 
     @property
     def name(self) -> str:
@@ -343,8 +344,8 @@ class Run:
         record = RunRecord(
             tool_version=__version__,
             command=self.command,
-            arguments=_relative_args(self.argv, self.root),
-            project=os.path.basename(self.root),
+            arguments=_relative_args(self.argv, self.scanned or self.root),
+            project=os.path.basename(self.scanned or self.root),
             started=self.started.isoformat(timespec="seconds"),
             finished=end.isoformat(timespec="seconds"),
             seconds=round((end - self.started).total_seconds(), 1),
@@ -379,10 +380,20 @@ def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-.")[:40] or "x"
 
 
-def start(root: str, command: str, argv: list[str], ground: GroundTruth, commit: str, settings: str | None) -> Run:
-    """Creates the folder when needed and this run's folder: runs/<UTC yyyymmdd-HHMMSSZ>_<command>_<branch>_<commit>."""
+def start(
+    root: str,
+    command: str,
+    argv: list[str],
+    ground: GroundTruth,
+    commit: str,
+    settings: str | None,
+    scanned: str | None = None,
+) -> Run:
+    """Creates the folder when needed and this run's folder: runs/<UTC yyyymmdd-HHMMSSZ>_<command>_<branch>_<commit>.
+    Branch and commit are the scanned project's (`scanned`), also when the folder lives elsewhere (--store DIR)."""
     created = write_folder(root, commit, settings=settings)
-    git = git_facts(root, ground.main_branch)
+    scanned = scanned or root
+    git = git_facts(scanned, ground.main_branch)
     now = dt.datetime.now(dt.UTC)
     where = f"{_slug(git.branch)}_{git.commit[:7]}" if git else "no-git"
     name = f"{now:%Y%m%d-%H%M%SZ}_{command}_{where}"
@@ -395,4 +406,14 @@ def start(root: str, command: str, argv: list[str], ground: GroundTruth, commit:
         os.makedirs(path)
     except OSError as exc:
         raise StoreError(f"cannot create {path}: {exc}") from exc
-    return Run(root=root, command=command, argv=argv, ground=ground, git=git, started=now, path=path, created=created)
+    return Run(
+        root=root,
+        command=command,
+        argv=argv,
+        ground=ground,
+        git=git,
+        started=now,
+        path=path,
+        created=created,
+        scanned=scanned,
+    )

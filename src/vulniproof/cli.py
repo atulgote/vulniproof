@@ -302,7 +302,8 @@ def _command(
 ) -> int:
     paths = getattr(args, "paths", None)
     root = paths[0] if paths and os.path.isdir(paths[0]) else "."
-    proj = os.path.abspath(args.store) if getattr(args, "store", None) else store.project_root(list(paths or ["."]))
+    scanned = store.project_root(list(paths or ["."]))  # branch and commit of a saved run always come from here
+    proj = os.path.abspath(args.store) if getattr(args, "store", None) else scanned
     try:
         cfg, cfg_file = load_config(root, proj)
         decisions_path = store.decisions_path(proj, root)
@@ -346,9 +347,9 @@ def _command(
         )
         settings = None
         if cfg_file is None:  # no settings anywhere yet: write the defaults the user can edit (never over a file)
-            settings = store.settings_text(main_branch=store.default_main_branch(proj), automatic=True)
+            settings = store.settings_text(main_branch=store.default_main_branch(scanned), automatic=True)
         try:
-            run = store.start(proj, args.command, argv, ground, cfg.store.commit, settings)
+            run = store.start(proj, args.command, argv, ground, cfg.store.commit, settings, scanned)
             progress.log_to(run.file("vulniproof.log"))
         except (store.StoreError, OSError) as exc:
             LOG.error("project folder: %s (use --no-store to run without saving)", exc)
@@ -498,6 +499,8 @@ def _shown(path: str, root: str) -> str:
 
 def _log_run_start(run: store.Run, cfg_file: str | None) -> None:
     LOG.info("project folder: %s", store.folder(run.root))
+    if run.scanned and os.path.normcase(run.scanned) != os.path.normcase(run.root):
+        LOG.info("scanned project: %s (nothing is written there)", run.scanned)
     for name in run.created:
         LOG.info("      created %s", name)
     LOG.info("settings: %s", _shown(cfg_file, run.root) if cfg_file else f"{store.FOLDER}/{store.SETTINGS} (defaults)")

@@ -134,6 +134,26 @@ def test_git_facts_branch_commit_clean_and_dirty(saving: None, http: HttpClient,
 
 
 @pytest.mark.skipif(not HAS_GIT, reason="git is not installed")
+def test_store_elsewhere_records_the_scanned_projects_branch_and_commit(
+    saving: None, http: HttpClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An audit (--store DIR) leaves the project untouched but still says which branch and commit it scanned."""
+    proj = make_repo(tmp_path / "audited", {"requirements.txt": REQ})
+    git(proj, "switch", "-q", "-c", "feature/x")
+    head = git(proj, "rev-parse", "HEAD")
+    out = tmp_path / "evidence"
+    assert main(["scan", str(proj), "--no-ai", "--fail-on", "none", "--store", str(out)], http=http) == 0
+    assert not (proj / "vulniproof").exists() and git(proj, "status", "--porcelain") == ""
+    [run] = runs(out)
+    rec = record(run)
+    assert rec.git is not None and (rec.git.branch, rec.git.commit, rec.git.dirty) == ("feature/x", head, False)
+    assert run.name.endswith(f"_scan_feature-x_{head[:7]}")
+    assert rec.project == "audited" and rec.arguments[1] == "."  # relative to the scanned project, no local path
+    assert str(tmp_path) not in json.dumps(rec.arguments)
+    assert f"scanned project: {proj}" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(not HAS_GIT, reason="git is not installed")
 def test_commit_choice_records_ignores_raw_reports_and_logs(saving: None, http: HttpClient, tmp_path: Path) -> None:
     proj = make_repo(tmp_path / "repo", {"requirements.txt": REQ})
     main(["scan", str(proj), "--no-ai", "--fail-on", "none", "-q"], http=http)
