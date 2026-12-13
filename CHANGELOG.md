@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.0 (date set when the maintainer tags it)
+
+The first full release: everything in 0.1.0rc1, rc2 and rc3 below, plus these fixes from testing on other
+projects (the rc3 install test, the T1 rerun and a public data-science repository, T2).
+
 ### Fixed
 
 - `scan` / `advise` with `--store DIR` (an audit that keeps the run outside the project) now record the scanned

@@ -24,9 +24,6 @@ pip install vulniproof           # into the active environment
 vulniproof --version
 ```
 
-Until 16 December 2026 only test releases exist: add `--pre` (pip), `--pip-args=--pre` (pipx) or `--prerelease
-allow` (uv).
-
 A tool installed with pipx or uv still checks and installs into the project you are working in: `vulniproof
 install` uses the activated virtual environment (`VIRTUAL_ENV`).
 
