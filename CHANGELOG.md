@@ -10,6 +10,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `scan` / `advise` with `--store DIR` (an audit that keeps the run outside the project) now record the scanned
   project's branch, commit and name in `run.json` and in the run folder's name; before, they read git in DIR and
   saved the run as `no-git`. The log names the scanned project and says that nothing is written there.
+- `advise`: when pip could not prove a set, the proof note showed pip's long "Ignored the following versions that
+  require a different python version" list and was cut off before pip's real reason. That list is now left out and
+  long "from versions" lists are shortened, so the note names the package that blocks the proof (for example a
+  package published as source only). Found on a public project (T2).
+- A1 package names: `tensorboardX` (a real, widely used package) is no longer reported as a lookalike of
+  `tensorboard`.
 
 ## 0.1.0rc3 (release candidate; date set when the maintainer tags it)
 

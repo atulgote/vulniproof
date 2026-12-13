@@ -449,6 +449,29 @@ def test_proof_names_a_package_without_a_wheel() -> None:
     assert "does not resolve either" not in a.proof_note
 
 
+def test_proof_note_keeps_pips_reason_after_its_ignored_versions_line() -> None:
+    """T2 finding (Mind2Web, --python 3.10): pip's 1,000-character "Ignored the following versions ..." line came
+    first and the 900-character cut dropped the real reason; the note must show it."""
+    a = rec("lib", "1.0", "1.2")
+    ignored = "ERROR: Ignored the following versions that require a different python version: " + "; ".join(
+        f"4.{i}.0 Requires-Python >=3.11" for i in range(60)
+    )
+    many = ", ".join(f"2.{i}.0" for i in range(40))
+
+    def old_pin(cmd: list[str]) -> tuple[int, str]:
+        return 1, (
+            f"{ignored}\n"
+            f"ERROR: Could not find a version that satisfies the requirement torch==1.9.9 (from versions: {many})\n"
+            "ERROR: No matching distribution found for torch==1.9.9\n"
+        )
+
+    advise.prove(where({"lib": "1.0", "torch": "1.9.9"}), [a], proof_world().facts(), old_pin)
+    assert a.proof == "not known"
+    assert "No matching distribution found for torch==1.9.9" in a.proof_note
+    assert "Ignored the following versions" not in a.proof_note
+    assert "40 in all" in a.proof_note and len(a.proof_note) < 900
+
+
 def test_proof_not_run_without_pip() -> None:
     a = rec("lib", "1.0", "1.2")
     advise.prove(where({"lib": "1.0"}), [a], proof_world().facts(), FakePip(missing=True))
