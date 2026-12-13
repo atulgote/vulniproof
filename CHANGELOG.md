@@ -7,6 +7,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The dependency matrix, generated: every `scan` / `advise` of the whole project on the main branch writes
+  `vulniproof/matrix.json` (schema `vulniproof-matrix/v1`) and `vulniproof/matrix.md`. Every package by
+  environment and requirement file, flagged *declared*, *pulled in* (a declared package needs it), *environment
+  tooling* (pip, setuptools, wheel), *on its own* (nothing declared needs it) or *not installed*; pins that
+  differ from what is installed; every tie with its range and whether it holds (installed metadata, offline; PyPI
+  for packages only in requirement files); move-together groups (tight ties, `advise`'s also-move sets, the team
+  rules in `matrix.toml`); a header with git user, branch, commit, date, version and content hash. Committing it
+  on main is its approval. A feature branch never changes it; a scan with the same content does not rewrite it.
+  `run.json` records what the run did with it (`matrix`).
 - `init` asks which requirement files belong to each virtual environment (or `--pair ENV=FILE[,FILE]`) and keeps
   the answer in `settings.toml` `[environments]`. The coming dependency matrix uses it to mark a package installed
   in an environment but in none of its files as *installed, not declared*. An environment not named is checked

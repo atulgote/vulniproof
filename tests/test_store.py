@@ -62,7 +62,9 @@ def test_scan_saves_the_run_in_the_project_folder(saving: None, http: HttpClient
     code = main(["scan", str(proj), "--no-ai", "--fail-on", "none", "-q"], http=http)
     assert code == 0
     folder = proj / "vulniproof"
-    assert {p.name for p in folder.iterdir()} == {"README.md", ".gitignore", "settings.toml", "runs"}
+    assert {p.name for p in folder.iterdir()} == {
+        "README.md", ".gitignore", "settings.toml", "runs", "matrix.json", "matrix.md"
+    }  # fmt: skip
     assert store.AUTO_MARK in (folder / "settings.toml").read_text(encoding="utf-8")
     [run] = runs(proj)
     assert run.name.endswith("_scan_no-git") or "_scan_" in run.name
@@ -71,6 +73,7 @@ def test_scan_saves_the_run_in_the_project_folder(saving: None, http: HttpClient
     assert rec.schema_ == "vulniproof-run/v1" and rec.command == "scan" and rec.exit_code == 0
     assert rec.project == "app" and rec.counts["high"] >= 1 and any(f.package == "requests" for f in rec.findings)
     assert rec.reports == ["run.json", "scan.json", "scan.md", "vulniproof.log"]
+    assert rec.matrix and rec.matrix.startswith("written")  # not a git work tree: nothing to tell main from a branch
     assert str(tmp_path) not in json.dumps(rec.arguments)  # inside the project: relative; outside: only the name
     assert ScanResult.model_validate_json((run / "scan.json").read_text(encoding="utf-8")).findings
     # the folder itself is never scanned: a requirement file inside it is not a target

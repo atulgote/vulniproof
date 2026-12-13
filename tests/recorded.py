@@ -98,6 +98,10 @@ class RecordingTransport:
                 doc["vulnerabilities"] = [v for v in doc["vulnerabilities"] if v["cveID"] in keep]
                 doc["count"] = len(doc["vulnerabilities"])
                 _save(key(method, url, body), doc)
+            elif url.startswith("https://pypi.org/pypi/") and url.count("/") == 6:  # one version: its requires
+                info = doc.get("info") or {}
+                keep = {k: info.get(k) for k in ("name", "version", "requires_dist")}
+                _save(key(method, url, body), {"info": keep})
             elif url.startswith("https://pypi.org/pypi/"):
                 from vulniproof.sources.pypi import trim
 
@@ -146,5 +150,9 @@ if __name__ == "__main__":
             ["scan", str(make_app(Path(tmp))), "--format", "json", "--output", str(DATA.parent / "last.json")],
             http=http,
         )
+        small = Path(tmp) / "small"  # test_store.py's project: its dependency matrix asks PyPI for requests' requires
+        small.mkdir()
+        (small / "requirements.txt").write_text("requests==2.19.0\n", encoding="utf-8")
+        main(["scan", str(small), "--format", "json", "--output", str(DATA.parent / "last.json")], http=http)
     (DATA.parent / "last.json").unlink()
     print(f"recorded {len(list(DATA.glob('*.json')))} responses")

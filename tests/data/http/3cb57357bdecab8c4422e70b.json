@@ -1,0 +1,1 @@
+{"info": {"name": "Flask", "requires_dist": ["Werkzeug (>=2.0)", "Jinja2 (>=3.0)", "itsdangerous (>=2.0)", "click (>=7.1.2)", "asgiref (>=3.2) ; extra == 'async'", "python-dotenv ; extra == 'dotenv'"], "version": "2.0.0"}}

@@ -12,6 +12,7 @@ from collections.abc import Sequence
 
 from vulniproof import __version__, advise, compat, deps, horizon, install, progress, store
 from vulniproof import decisions as records
+from vulniproof import matrix as dep_matrix
 from vulniproof import policy as policy_engine
 from vulniproof.ai import a1, local
 from vulniproof.config import ConfigError, Project, rel_path
@@ -463,6 +464,8 @@ def _command(
             if args.write_matrix:
                 _write(advise.draft_matrix(result, today), args.write_matrix)
                 LOG.info("      draft matrix written: %s (check it, then set finalized)", args.write_matrix)
+    if run is not None:
+        run.matrix = _matrix(run, list(args.paths), result, cfg.environments, client, cfg.project.main_branch)
     for fmt, path in reports:
         _write(RENDER[fmt](result), path)
     if run is not None:
@@ -476,6 +479,50 @@ def _command(
     code = EXIT_ERROR if result.errors else EXIT_POLICY if pol.breaks else EXIT_OK
     _summary(args.command, result, pol, code, run, [(f, p) for f, p in reports if p])
     return _finish(run, result, code)
+
+
+def _matrix(
+    run: store.Run, paths: list[str], result: ScanResult, pairs: dict[str, list[str]], http: HttpClient, main: str
+) -> str:
+    """The dependency matrix (BR-10, BR-14, AD-27): written on the main branch only, from a scan of the whole
+    project; a feature branch never changes it. Returns what was done, for the log and run.json."""
+    scanned = run.scanned or run.root
+    g = run.git
+    if result.errors:
+        note = "not written: the run is not complete"
+    elif len(paths) != 1 or os.path.normcase(os.path.abspath(paths[0])) != os.path.normcase(os.path.abspath(scanned)):
+        note = "not written: the scan does not cover the whole project (scan its root)"
+    elif g is not None and not g.is_main:
+        note = f"not written: branch {g.branch} is not the main branch {g.main_branch} (written on main only)"
+    else:
+        folder = store.folder(run.root)
+        before = dep_matrix.read(folder)
+        with progress.waiting("dependency matrix"):
+            m = dep_matrix.build(result, pairs, dep_matrix.pypi_lookup(http), before.moves if before else None)
+        generated = dep_matrix.Generated(
+            by=store.git_user(scanned) or "unknown",
+            at=dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M UTC"),
+            tool_version=__version__,
+            branch=g.branch if g else None,
+            commit=g.commit if g else None,
+            dirty=g.dirty if g else None,
+            main_branch=main,
+        )
+        doc = dep_matrix.document(m, project=os.path.basename(scanned), generated=generated)
+        try:
+            changed = dep_matrix.write(folder, doc)
+        except OSError as exc:
+            LOG.error("dependency matrix not written: %s", exc)
+            return f"not written: {exc}"
+        s = doc.summary
+        own = sum(e.on_its_own for e in s.environments.values())
+        counts = f"{len(m.rows)} packages, {own} on their own, {s.version_differs} pins differ, {s.groups} groups"
+        if changed:
+            note = f"written ({counts}): commit {store.FOLDER}/matrix.json and matrix.md on main, that is the approval"
+        else:
+            note = f"unchanged ({counts})"
+    LOG.info("dependency matrix: %s", note)
+    return note
 
 
 def _finish(run: store.Run | None, result: ScanResult, code: int) -> int:

@@ -7,6 +7,8 @@ the environments (what really runs) and the requirement files (what is declared)
 - *declared and installed*: in an environment and in at least one requirement file;
 - *installed, pulled in by a declared package*: not in a requirement file, but a declared package of the same
   environment needs it (directly or through others): kept, nothing to do;
+- *environment tooling*: pip, setuptools, wheel, not declared and not needed by a declared package: they come
+  with the environment;
 - *installed on its own, not declared*: in an environment, in no requirement file, and nothing declared needs it
   (an install from outside the requirement files, BR-12);
 - *declared, not installed*: in a requirement file, in no scanned environment;
@@ -19,6 +21,9 @@ of the project, and a file paired with no environment counts for the unnamed one
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import urllib.parse
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +33,7 @@ from packaging.markers import default_environment
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from vulniproof.deps import TOOLING, _applies, _fits, _requirement
 from vulniproof.http import HttpClient, HttpError
@@ -43,6 +48,7 @@ PYPI_VERSION = "https://pypi.org/pypi/{name}/{version}/json"
 DECLARED_AND_INSTALLED = "declared and installed"
 INSTALLED_PULLED_IN = "installed, pulled in by a declared package"
 INSTALLED_NOT_DECLARED = "installed on its own, not declared"
+ENVIRONMENT_TOOLING = "environment tooling"
 DECLARED_NOT_INSTALLED = "declared, not installed"
 DECLARED_NO_ENVIRONMENT = "declared, no environment scanned"
 
@@ -75,6 +81,9 @@ class Installed(BaseModel):
         default_factory=list,
         description="not declared here: the declared packages of this environment that need it, directly or through "
         "others (empty: installed on its own)",
+    )
+    flag: Literal["declared", "pulled in", "environment tooling", "on its own"] = Field(
+        "on its own", description="this package in this environment, from the two fields above"
     )
 
 
@@ -134,6 +143,16 @@ def inventory(result: ScanResult, pairs: dict[str, list[str]] | None = None) -> 
         )
     _pulled_in(rows, result._graph)
     for entry in rows.values():
+        for i in entry.installed:
+            i.flag = (
+                "declared"
+                if i.declared_here
+                else "pulled in"
+                if i.pulled_in_by
+                else "environment tooling"
+                if entry.package in TOOLING
+                else "on its own"
+            )
         entry.status = _status(entry, bool(envs))
     return [rows[name] for name in sorted(rows)]
 
@@ -198,12 +217,15 @@ def _same(pin: str, installed: str) -> bool:
 
 def _status(entry: InventoryRow, any_environment: bool) -> str:
     """The flag that needs action comes first: a package running somewhere that nothing declared needs."""
-    if any(not i.declared_here and not i.pulled_in_by for i in entry.installed):
+    flags = {i.flag for i in entry.installed}
+    if "on its own" in flags:
         return INSTALLED_NOT_DECLARED
     if any(d.not_installed_in for d in entry.declared) or (entry.declared and not entry.installed):
         return DECLARED_NOT_INSTALLED if any_environment else DECLARED_NO_ENVIRONMENT
-    if any(not i.declared_here for i in entry.installed):
+    if "pulled in" in flags:
         return INSTALLED_PULLED_IN
+    if "environment tooling" in flags:
+        return ENVIRONMENT_TOOLING
     return DECLARED_AND_INSTALLED
 
 
@@ -242,12 +264,25 @@ class Group(BaseModel):
     reasons: list[str]
 
 
-class Matrix(BaseModel):
-    """The matrix content of one scan (the file, its header and its history come with VP-103)."""
+class Move(BaseModel):
+    """advise: moving `package` to its recommended version moves `other` too. Kept in the matrix, so a later scan
+    (which runs no advise) keeps the group."""
 
-    rows: list[InventoryRow]
+    place: str
+    package: str
+    other: str
+    reason: str
+
+
+class Matrix(BaseModel):
+    """The matrix content of one scan."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    rows: list[InventoryRow] = Field(alias="packages", description="every package of the project")
     ties: list[Tie]
     groups: list[Group]
+    moves: list[Move] = Field(default_factory=list, description="advise's also-move pairs in force")
     pairs: dict[str, list[str]] = Field(description="settings.toml [environments] used")
     lookups_failed: list[str] = Field(default_factory=list, description="PyPI look-ups that failed: ties unknown")
 
@@ -350,7 +385,7 @@ def _pypi_ties(rows: list[InventoryRow], lookup: Lookup) -> tuple[list[Tie], lis
     return out, failed
 
 
-def groups(ties: list[Tie], result: ScanResult) -> list[Group]:
+def groups(ties: list[Tie], result: ScanResult, moves: list[Move] | None = None) -> list[Group]:
     """Move-together groups: tight ties (not tooling), advise's also-move sets, and the team's groups (D5)."""
     parent: dict[tuple[str, str], tuple[str, str]] = {}
     why: dict[tuple[str, str], set[str]] = {}
@@ -371,9 +406,8 @@ def groups(ties: list[Tie], result: ScanResult) -> list[Group]:
     for t in ties:
         if t.tight and t.package not in TOOLING and t.requires not in TOOLING:
             join(t.where, t.package, t.requires, f"{t.package} requires {t.requires} {t.limit}")
-    for a in result.advice:
-        for m in a.also_move:
-            join(a.location, a.package, m.package, f"advise: {a.package} {a.recommended} moves {m.package} to {m.to}")
+    for mv in moves or []:
+        join(mv.place, mv.package, mv.other, mv.reason)
     members: dict[tuple[str, str], list[str]] = {}
     for place, name in list(parent):
         members.setdefault(find((place, name)), []).append(name)
@@ -399,13 +433,304 @@ def groups(ties: list[Tie], result: ScanResult) -> list[Group]:
     return sorted(out, key=lambda g: g.name)
 
 
-def build(result: ScanResult, pairs: dict[str, list[str]] | None = None, lookup: Lookup | None = None) -> Matrix:
-    """The matrix of one scan. `lookup`: PyPI for requirement-only packages (None: offline, those ties unknown)."""
+def build(
+    result: ScanResult,
+    pairs: dict[str, list[str]] | None = None,
+    lookup: Lookup | None = None,
+    before: list[Move] | None = None,
+) -> Matrix:
+    """The matrix of one scan. `lookup`: PyPI for requirement-only packages (None: offline, those ties unknown).
+    `before`: the also-move pairs of the matrix on file; used when this run has no advice (a scan), as long as
+    both packages are still in that place."""
     rows = inventory(result, pairs)
+    moves = [
+        Move(place=a.location, package=a.package, other=m.package,
+             reason=f"advise: {a.package} {a.recommended} moves {m.package} to {m.to}")
+        for a in result.advice
+        for m in a.also_move
+    ]  # fmt: skip
+    if not result.advice:
+        here = {(i.environment, r.package) for r in rows for i in r.installed} | {
+            (d.file, r.package) for r in rows for d in r.declared
+        }
+        moves = [m for m in before or [] if (m.place, m.package) in here and (m.place, m.other) in here]
     ties = _env_ties(result._graph)
     failed: list[str] = []
     if lookup is not None:
         more, failed = _pypi_ties(rows, lookup)
         ties += more
     ties.sort(key=lambda t: (t.where, t.package, t.requires))
-    return Matrix(rows=rows, ties=ties, groups=groups(ties, result), pairs=dict(pairs or {}), lookups_failed=failed)
+    return Matrix(
+        rows=rows,
+        ties=ties,
+        groups=groups(ties, result, moves),
+        moves=moves,
+        pairs=dict(pairs or {}),
+        lookups_failed=failed,
+    )
+
+
+# ---------------------------------------------------------------- the files on main (BR-10, BR-14; AD-27)
+
+SCHEMA: Literal["vulniproof-matrix/v1"] = "vulniproof-matrix/v1"
+JSON_FILE = "matrix.json"
+MD_FILE = "matrix.md"
+APPROVAL = "approved when a maintainer commits this file on the main branch (BR-14)"
+
+
+class Generated(BaseModel):
+    """Who and what made this matrix. Not part of the content hash: the same content made again is unchanged."""
+
+    by: str = Field(description="the git user (user.name) of the scanned project")
+    at: str = Field(description="UTC, YYYY-MM-DD HH:MM")
+    tool_version: str
+    branch: str | None = Field(None, description="None: not a git work tree")
+    commit: str | None = None
+    dirty: bool | None = Field(None, description="uncommitted changes outside vulniproof/")
+    main_branch: str
+    approval: str = APPROVAL
+
+
+class EnvironmentSummary(BaseModel):
+    packages: int = 0
+    declared: int = 0
+    pulled_in: int = 0
+    tooling: int = 0
+    on_its_own: int = 0
+
+
+class FileSummary(BaseModel):
+    declared: int = 0
+    not_installed: int = 0
+
+
+class Summary(BaseModel):
+    environments: dict[str, EnvironmentSummary]
+    requirement_files: dict[str, FileSummary]
+    ties: int
+    ties_not_holding: int
+    groups: int
+    version_differs: int
+
+
+class MatrixDoc(Matrix):
+    """vulniproof/matrix.json (schema vulniproof-matrix/v1): one per project, written on main only."""
+
+    schema_: Literal["vulniproof-matrix/v1"] = Field(SCHEMA, alias="schema")
+    project: str
+    generated: Generated
+    content_sha256: str = Field(description="sha256 of the content (everything but `generated` and `summary`)")
+    summary: Summary
+
+
+def content_hash(m: Matrix) -> str:
+    body = Matrix.model_validate(m.model_dump()).model_dump(mode="json", by_alias=True)
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def summary(m: Matrix) -> Summary:
+    envs: dict[str, EnvironmentSummary] = {}
+    files: dict[str, FileSummary] = {}
+    key = {
+        "declared": "declared",
+        "pulled in": "pulled_in",
+        "environment tooling": "tooling",
+        "on its own": "on_its_own",
+    }
+    for r in m.rows:
+        for i in r.installed:
+            e = envs.setdefault(i.environment, EnvironmentSummary())
+            e.packages += 1
+            setattr(e, key[i.flag], getattr(e, key[i.flag]) + 1)
+        for d in r.declared:
+            f = files.setdefault(d.file, FileSummary())
+            f.declared += 1
+            f.not_installed += bool(d.not_installed_in or (not r.installed and envs_scanned(m)))
+    return Summary(
+        environments=dict(sorted(envs.items())),
+        requirement_files=dict(sorted(files.items())),
+        ties=len(m.ties),
+        ties_not_holding=sum(t.holds is False for t in m.ties),
+        groups=len(m.groups),
+        version_differs=sum(r.version_differs for r in m.rows),
+    )
+
+
+def envs_scanned(m: Matrix) -> bool:
+    return any(r.installed for r in m.rows)
+
+
+def document(m: Matrix, *, project: str, generated: Generated) -> MatrixDoc:
+    return MatrixDoc(
+        **m.model_dump(), project=project, generated=generated, content_sha256=content_hash(m), summary=summary(m)
+    )
+
+
+def read(folder: str) -> MatrixDoc | None:
+    """The matrix on file; None: none, or not readable as vulniproof-matrix/v1."""
+    path = os.path.join(folder, JSON_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return MatrixDoc.model_validate_json(fh.read())
+    except (OSError, ValueError):
+        return None
+
+
+def write(folder: str, doc: MatrixDoc) -> bool:
+    """Writes matrix.json and matrix.md; False: the content on file is the same, nothing written."""
+    old = read(folder)
+    if old is not None and old.content_sha256 == doc.content_sha256:
+        return False
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, JSON_FILE), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(doc.model_dump_json(by_alias=True, indent=1) + "\n")
+    with open(os.path.join(folder, MD_FILE), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(markdown(doc))
+    return True
+
+
+def _few(items: list[str], n: int = 3) -> str:
+    return ", ".join(items[:n]) + (f" (+{len(items) - n})" if len(items) > n else "")
+
+
+def markdown(doc: MatrixDoc) -> str:
+    """matrix.md, the layout the owner approved on 2026-12-13 (CIP sample)."""
+    g = doc.generated
+    envs = list(doc.summary.environments)
+    pair_text = "; ".join(f"`{e}`: {', '.join(f'`{f}`' for f in fs)}" for e, fs in sorted(doc.pairs.items()))
+    if unpaired := [e for e in envs if e not in doc.pairs]:
+        pair_text += ("; " if pair_text else "") + ", ".join(f"`{e}`" for e in unpaired)
+        pair_text += ": not paired, every requirement file counts"
+    where = f"`{g.branch}` @ `{(g.commit or '')[:7]}`" if g.branch else "not a git work tree"
+    lines = [
+        f"# Dependency matrix: {doc.project}",
+        "",
+        "| | |",
+        "| --- | --- |",
+        f"| Generated by | {g.by} (git user) |",
+        f"| Branch / commit | {where}{' (uncommitted changes)' if g.dirty else ''} |",
+        f"| Main branch | `{g.main_branch}` |",
+        f"| Date | {g.at} |",
+        f"| vulniproof | {g.tool_version} |",
+        f"| Content hash | `sha256:{doc.content_sha256[:16]}…` (full in matrix.json) |",
+        f"| Environments and their files | {pair_text or 'no environment scanned'} |",
+        f"| Approval | {g.approval} |",
+        "",
+        "Flags: **declared** = in a requirement file of that environment; **pulled in** = not declared, but a declared",
+        "package needs it (directly or through others): nothing to do; **environment tooling** = pip, setuptools,",
+        "wheel, which come with the environment; **on its own** = not declared and nothing declared needs it (an",
+        "install from outside the requirement files); **not installed** = declared, missing in the environment.",
+        "",
+        "## 1. Summary",
+        "",
+    ]
+    if envs:
+        lines += ["| Environment | Packages | Declared | Pulled in | Tooling | On its own |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: |"]  # fmt: skip
+        for e, c in doc.summary.environments.items():
+            lines.append(f"| `{e}` | {c.packages} | {c.declared} | {c.pulled_in} | {c.tooling} | {c.on_its_own} |")
+        lines.append("")
+    if doc.summary.requirement_files:
+        lines += ["| Requirement file | Packages declared | Not installed |", "| --- | ---: | ---: |"]
+        lines += [f"| `{f}` | {c.declared} | {c.not_installed} |" for f, c in doc.summary.requirement_files.items()]
+        lines.append("")
+    s = doc.summary
+    lines += [f"Ties: {s.ties} ({s.ties_not_holding} not holding). Move-together groups: {s.groups}.", ""]
+    if doc.lookups_failed:
+        lines += [f"PyPI look-ups that failed (their ties are not known): {', '.join(doc.lookups_failed)}.", ""]
+
+    lines += ["## 2. Needs a look", "", "### 2.1 Installed on its own, not declared", ""]
+    own = sorted((i.environment, r.package, i.version) for r in doc.rows for i in r.installed if i.flag == "on its own")
+    if own:
+        lines += ["| Environment | Package | Version |", "| --- | --- | --- |"]
+        lines += [f"| `{e}` | {p} | {v} |" for e, p, v in own]
+    else:
+        lines.append("None.")
+    lines += ["", "### 2.2 Declared, not installed", ""]
+    missing = sorted(
+        (d.file, d.line or 0, r.package, ", ".join(f"`{e}`" for e in d.not_installed_in) or "every environment")
+        for r in doc.rows
+        for d in r.declared
+        if d.not_installed_in or (not r.installed and envs)
+    )
+    if missing:
+        lines += ["| Requirement file | Line | Package | Missing in |", "| --- | ---: | --- | --- |"]
+        lines += [f"| `{f}` | {ln or ''} | {p} | {w} |" for f, ln, p, w in missing]
+    else:
+        lines.append("None." if envs else "No environment was scanned: nothing to compare with.")
+    lines += ["", "### 2.3 Pin differs from what is installed", ""]
+    differ = [r for r in doc.rows if r.version_differs]
+    if differ:
+        lines += ["| Package | Pinned | Installed |", "| --- | --- | --- |"]
+        for r in differ:
+            pins = ", ".join(f"{d.version} (`{d.file}`:{d.line})" for d in r.declared if d.pinned)
+            lines.append(
+                f"| {r.package} | {pins} | {', '.join(f'{i.version} (`{i.environment}`)' for i in r.installed)} |"
+            )
+    else:
+        lines.append("None.")
+    lines += ["", "### 2.4 Ties that do not hold (an installed version outside a range another package needs)", ""]
+    bad = [t for t in doc.ties if t.holds is False]
+    if bad:
+        lines += ["| Where | Package | Needs | Range |", "| --- | --- | --- | --- |"]
+        lines += [f"| `{t.where}` | {t.package} {t.version} | {t.requires} | `{t.limit}` |" for t in bad]
+    else:
+        lines.append("None: every known version is inside the ranges the other packages need.")
+
+    lines += ["", "## 3. Move-together groups", "",
+              "Changing one package of a group means changing the others in the same step.", ""]  # fmt: skip
+    if doc.groups:
+        lines += ["| Group | Packages | Where | Why |", "| --- | --- | --- | --- |"]
+        ver: dict[tuple[str, str], str] = {(i.environment, r.package): i.version for r in doc.rows for i in r.installed}
+        ver.update({(d.file, r.package): d.version for r in doc.rows for d in r.declared if d.version})
+        for grp in doc.groups:
+            pk = ", ".join(
+                f"{p} {' / '.join(sorted({ver[(pl, p)] for pl in grp.places if (pl, p) in ver}))}".strip()
+                for p in grp.packages
+            )
+            where = ", ".join(f"`{p}`" for p in grp.places) or "everywhere (team rule)"
+            lines.append(f"| {grp.name} | {pk} | {where} | {_few(grp.reasons, 2)} |")
+    else:
+        lines.append("None: no package here must move with another.")
+
+    tight_by: dict[tuple[str, str], list[str]] = {}
+    for t in doc.ties:
+        if t.tight:
+            tight_by.setdefault((t.where, t.requires), []).append(f"{t.package} `{t.limit}`")
+    lines += ["", "## 4. Packages by environment", ""]
+    if not envs:
+        lines += ["No environment was scanned. Declared packages:", "",
+                  "| Package | Declared in | Tight limits on it |", "| --- | --- | --- |"]  # fmt: skip
+        for r in doc.rows:
+            decl = _few([f"`{d.file}`:{d.line} {_spec(d)}".strip() for d in r.declared], 2)
+            limits = _few([x for d in r.declared for x in tight_by.get((d.file, r.package), [])], 2)
+            lines.append(f"| {r.package} | {decl} | {limits} |")
+        lines.append("")
+    for n, e in enumerate(envs, 1):
+        lines += [
+            f"### 4.{n} `{e}`",
+            "",
+            "| Package | Version | Flag | Declared in | Pulled in by | Tight limits on it |",
+        ]
+        lines.append("| --- | --- | --- | --- | --- | --- |")
+        for r in doc.rows:
+            for i in r.installed:
+                if i.environment != e:
+                    continue
+                decl = (
+                    _few([f"`{d.file}`:{d.line} {_spec(d)}".strip() for d in r.declared], 2) if i.declared_here else ""
+                )
+                flag = "**on its own**" if i.flag == "on its own" else i.flag
+                limits = _few(tight_by.get((e, r.package), []), 2)
+                lines.append(f"| {r.package} | {i.version} | {flag} | {decl} | {_few(i.pulled_in_by)} | {limits} |")
+        lines.append("")
+    lines += ["## 5. Everything else", "",
+              f"All {len(doc.ties)} ties (every range, also the loose ones), the full hash and every field:",
+              f"`matrix.json` (schema `{SCHEMA}`).", ""]  # fmt: skip
+    return "\n".join(lines)
+
+
+def _spec(d: Declared) -> str:
+    if d.pinned and d.version:
+        return f"=={d.version}"
+    return f">={d.version}" if d.version else ""

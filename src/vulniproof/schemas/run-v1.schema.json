@@ -169,7 +169,6 @@
       "type": "object"
     }
   },
-  "$id": "https://github.com/atulgote/vulniproof/schemas/run-v1.schema.json",
   "additionalProperties": false,
   "description": "One run in the project folder (schema vulniproof-run/v1): enough for a person or a program to tell what was\nscanned, on which commit, with which values, and what was found, without the raw reports.",
   "properties": {
@@ -231,6 +230,19 @@
     "ground_truth": {
       "$ref": "#/$defs/GroundTruth"
     },
+    "matrix": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "what this run did with vulniproof/matrix.json: written, unchanged, or not written and why",
+      "title": "Matrix"
+    },
     "project": {
       "description": "the project folder's name",
       "title": "Project",
@@ -275,6 +287,6 @@
     "exit_code",
     "counts"
   ],
-  "title": "vulniproof run record (vulniproof/runs/*/run.json), schema vulniproof-run/v1",
+  "title": "RunRecord",
   "type": "object"
 }
