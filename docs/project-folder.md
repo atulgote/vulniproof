@@ -167,7 +167,9 @@ attacker. Use `none` there, or `--no-store`, and keep the history in a private p
 
 - `--no-store` (or the environment variable `VULNIPROOF_NO_STORE=1`): nothing is written into the project.
   For a read-only audit, a repository you do not own, a pre-commit hook.
-- `--store DIR`: the project root that holds `vulniproof/`, when the git top level is not the right place.
+- `--store DIR`: the project root that holds `vulniproof/`, when the git top level is not the right place; also
+  for an audit of a project you must not change (`--store C:\Tools\vulniproof-runs\<project>`): nothing is
+  written into the project, and `run.json` still records the scanned project's branch and commit.
 - `--report FORMAT=FILE` and `--output FILE` still write where you tell them, in addition.
 
 ## 6. Screen and log
