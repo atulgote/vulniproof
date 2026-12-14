@@ -499,6 +499,17 @@ vulniproof install some-package --allow-malicious some-package   # only after yo
 
 The arguments are pip's. `--allow-malicious` takes one name per flag, no wildcard, and is recorded.
 
+### fix
+
+```bash
+vulniproof fix plan             # on main: fix records VR-### from the matrix, in order -> vulniproof/fixes/plan.md
+vulniproof fix start VR-001     # on main, clean tree, plan committed: branch fix/vuln-VR-001-<slug> + its folder
+```
+
+One fix record per set of packages that must move together; KEV first, then severity. `start` commits nothing
+and vulniproof never pushes or merges. While a fix branch exists, the register shows its ids as *being fixed*.
+Details: [project folder, step 3](project-folder.md#step-3-fix-on-a-feature-branch-the-after).
+
 ### sbom
 
 ```bash

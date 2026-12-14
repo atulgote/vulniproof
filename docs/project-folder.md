@@ -65,6 +65,9 @@ vulniproof/
   matrix.toml      team rules for the matrix (optional, you write it)
   register.json    the vulnerability register: every id found on main and its status (step 4)
   register.md      the same, readable
+  fixes/plan.json  the fix records VR-### of the open vulnerabilities, in order (`vulniproof fix plan`, on main)
+  fixes/plan.md    the same, readable
+  fixes/VR-001/    one fix: fix.json (the record) + dependencies.md, written by `vulniproof fix start` on its branch
   decisions.json   accepted risks and the install guard's records
   runs/
     20261213-101530Z_scan_main_402b568/
@@ -193,8 +196,23 @@ the generated matrix as "team rule".
 
 ### Step 3. Fix on a feature branch (the *after*)
 
+**With fix records (recommended):** on main, `vulniproof fix plan` groups the open vulnerabilities of the matrix
+into fix records `VR-###`, one per set of packages that must move together (a matrix group, an also-move pair
+from `advise`, the same package in another place), in order: KEV first, then the worst severity, then the number
+of ids. It reads `matrix.json` and `register.json` only (no network) and writes `vulniproof/fixes/plan.json` +
+`plan.md`; ids accepted as a risk are left out and named. A record keeps its number while it covers the same
+packages. Commit the plan on main, then:
+
 ```bash
-git switch -c fix/pyarrow-23
+vulniproof fix start VR-001     # on main, clean tree: creates fix/vuln-VR-001-<packages> and vulniproof/fixes/VR-001/
+```
+
+`fix start` creates the branch from main and the folder `vulniproof/fixes/VR-001/` with `fix.json` (the record,
+who started it, the commit it started from) and `dependencies.md` (targets, what moves with each package, what
+the fix touches in the matrix). It commits nothing, and vulniproof never pushes or merges: you do. While the
+branch exists (here or on origin), the register on main shows its ids as *being fixed*. Then, on the branch:
+
+```bash
 # change the requirement or lock file to the recommended version, rebuild the environment
 # run the project's own tests (the test_command in settings.toml)
 git commit -am "pyarrow 18.1.0 -> 23.0.1 (CVE-2026-25087)"

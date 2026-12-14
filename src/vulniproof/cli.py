@@ -10,7 +10,7 @@ import re
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__, advise, compat, deps, horizon, install, progress, register, store
+from vulniproof import __version__, advise, compat, deps, fix, horizon, install, progress, register, store
 from vulniproof import decisions as records
 from vulniproof import matrix as dep_matrix
 from vulniproof import policy as policy_engine
@@ -217,6 +217,18 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="install this one package even though it is reported malicious (one name per flag, no wildcard)",
     )
+    fx = sub.add_parser(
+        "fix",
+        help="fix records VR-### from the matrix, and their fix branches (never pushes or merges)",
+        description="plan: groups the open vulnerabilities of the matrix on main into fix records (VR-###), one per "
+        "set of packages that move together, in order; writes vulniproof/fixes/plan.json and plan.md on the main "
+        "branch (commit them). start VR-###: on main with a clean tree and the plan committed, creates the branch "
+        "fix/vuln-VR-###-<slug> and vulniproof/fixes/VR-###/ (record + dependency record); nothing is committed.",
+    )
+    fx_sub = fx.add_subparsers(dest="fix_command", metavar="STEP", required=True)
+    fx_sub.add_parser("plan", help="fix records from the matrix and the register (offline)")
+    fx_start = fx_sub.add_parser("start", help="create the fix branch and folder of one fix record")
+    fx_start.add_argument("vr", metavar="VR-###")
     ini = sub.add_parser(
         "init",
         help=f"set up the project folder {store.FOLDER}/: asks for the main branch, Python, platform, test command "
@@ -307,6 +319,8 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
         return EXIT_OK
     if args.command == "init":
         return _init(args)
+    if args.command == "fix":
+        return _fix(args)
     level = "quiet" if getattr(args, "quiet", False) else "verbose" if getattr(args, "verbose", False) else "normal"
     progress.setup(level)
     try:
@@ -532,11 +546,15 @@ def _write_register(run: store.Run, scanned: str, g: store.GitFacts | None, resu
     seen = register.last_seen(os.path.join(folder, store.RUNS), main, gone, skip=run.name) if gone else {}
     at = register.now()
     commit = g.commit if g else None
+    plan = fix.read_plan(os.path.join(folder, fix.FOLDER, fix.PLAN_JSON))
+    under_way = fix.under_way(scanned, plan) if g is not None else None
     entries, out = register.update(
-        before, result, at=at, run=run.name, commit=commit, dirty=bool(g and g.dirty), last_seen=seen
-    )
-    parts = [f"{len(x)} {k}" for k, x in (("new", out.opened), ("reopened", out.reopened), ("fixed", out.fixed),
-                                          ("now accepted risk", out.accepted)) if x]  # fmt: skip
+        before, result, at=at, run=run.name, commit=commit, dirty=bool(g and g.dirty), last_seen=seen,
+        fixes=under_way,
+    )  # fmt: skip
+    kinds = [("new", out.opened), ("reopened", out.reopened), ("fixed", out.fixed),
+             ("now accepted risk", out.accepted), ("now being fixed", out.being_fixed)]  # fmt: skip
+    parts = [f"{len(x)} {k}" for k, x in kinds if x]
     if out.not_confirmed:
         parts.append(f"{len(out.not_confirmed)} not found but not marked fixed (uncommitted changes: not evidence)")
     s = register.summary(entries)
@@ -650,6 +668,61 @@ def _write_matrix(
     since = "first matrix" if changes.since is None else f"since {changes.since}: {counted}"
     _log_changes(changes)
     return f"written ({counts}; {since}): commit {store.FOLDER}/matrix.json and matrix.md on main, that is the approval"
+
+
+def _fix(args: argparse.Namespace) -> int:
+    """BR-42 (AD-29, D6): fix plan / fix start. Never pushes, merges or commits."""
+    root = store.project_root(["."])
+    try:
+        cfg, _ = load_config(".", root)
+    except ConfigError as exc:
+        print(f"vulniproof: error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    main_branch = cfg.project.main_branch
+    folder = store.folder(root)
+    by = store.git_user(root) or "unknown"
+    if args.fix_command == "start":
+        try:
+            branch, where = fix.start(root, args.vr, main_branch, by)
+        except fix.FixError as exc:
+            print(f"vulniproof fix start: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+        print(f"{args.vr}: on the new branch {branch}; record in {_shown(where, root)} (not committed)")
+        print(f"Next: change the pins to the targets in {_shown(where, root)}/{fix.DEPENDENCIES}, run the tests, then "
+              "'vulniproof scan'; commit, push and open the pull request yourself.")  # fmt: skip
+        return EXIT_OK
+    m = dep_matrix.read(folder)
+    if m is None:
+        print(f"vulniproof fix plan: no {store.FOLDER}/matrix.json: run 'vulniproof scan .' on {main_branch} first",
+              file=sys.stderr)  # fmt: skip
+        return EXIT_ERROR
+    g = store.git_facts(root, main_branch)
+    if g is not None and not g.is_main:
+        print(f"vulniproof fix plan: on branch {g.branch}: the plan is made on the main branch {main_branch}",
+              file=sys.stderr)  # fmt: skip
+        return EXIT_ERROR
+    fixes_folder = os.path.join(folder, fix.FOLDER)
+    old = fix.read_plan(os.path.join(fixes_folder, fix.PLAN_JSON))
+    plan = fix.make_plan(
+        m, register.read(folder), old, fixes_folder, project=os.path.basename(root), by=by,
+        tool_version=__version__, branch=g.branch if g else None, commit=g.commit if g else None,
+    )  # fmt: skip
+    for r in plan.fixes:
+        kev = " KEV" if r.kev else ""
+        print(f"{r.vr}  {r.severity:<8}{kev:<4} {len(r.ids):>3} id(s)  {', '.join(r.packages)}")
+    for x in plan.left_out:
+        print(f"not planned: {x}")
+    if fix.same_plan(old, plan):
+        print(f"plan unchanged ({len(plan.fixes)} fix record(s)): {store.FOLDER}/{fix.FOLDER}/{fix.PLAN_MD}")
+        return EXIT_OK
+    try:
+        fix.write_plan(fixes_folder, plan)
+    except OSError as exc:
+        print(f"vulniproof fix plan: not written: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"plan written ({len(plan.fixes)} fix record(s)): commit {store.FOLDER}/{fix.FOLDER}/{fix.PLAN_JSON} and "
+          f"{fix.PLAN_MD} on {main_branch}, then 'vulniproof fix start VR-###'")  # fmt: skip
+    return EXIT_OK
 
 
 def _matrix_after_install(root: str, cfg: Config, http: HttpClient) -> str:

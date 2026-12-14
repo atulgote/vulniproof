@@ -110,6 +110,7 @@ class Outcome(BaseModel):
     reopened: list[str] = Field(default_factory=list)
     fixed: list[str] = Field(default_factory=list)
     accepted: list[str] = Field(default_factory=list)
+    being_fixed: list[str] = Field(default_factory=list)
     not_confirmed: list[str] = Field(
         default_factory=list, description="not found in a run with uncommitted changes: not marked fixed"
     )
@@ -151,8 +152,10 @@ def update(
     commit: str | None,
     dirty: bool,
     last_seen: dict[str, str] | None = None,
+    fixes: dict[str, FixRecord] | None = None,
 ) -> tuple[list[Entry], Outcome]:
-    """The entries after this run. `last_seen`: id -> the newest earlier run on main that found it."""
+    """The entries after this run. `last_seen`: id -> the newest earlier run on main that found it. `fixes`: id ->
+    the fix record whose branch exists (None: not known, each entry keeps its own)."""
     entries = {e.id: e.model_copy(deep=True) for e in (before.entries if before else [])}
     out = Outcome()
     by_entry: dict[str, list[Finding]] = {}
@@ -174,6 +177,8 @@ def update(
         places = sorted({(f.package, f.version, loc) for f in found for loc in (f.locations or ["(unknown)"])})
         e.open_in = [Place(package=p, version=v, place=w) for p, v, w in places]
         e.fixed_by = sorted({v for f in found for v in f.fixed_versions})
+        if fixes is not None:
+            e.fix = next((fixes[n] for n in (e.id, *e.aliases) if n in fixes), None)
         status, accepted, note = _status_now(found, e)
         e.accepted = accepted
         if not e.history:
@@ -186,6 +191,8 @@ def update(
                 note = "found again after it was fixed" + (f"; {note}" if note else "")
             if status == "accepted risk":
                 out.accepted.append(e.id)
+            if status == "being fixed":
+                out.being_fixed.append(e.id)
             e.status = status
             e.history.append(Event(status=status, at=at, run=run, commit=commit, note=note))
     for key, e in entries.items():

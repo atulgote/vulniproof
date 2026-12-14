@@ -33,6 +33,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   uncommitted changes never marks an id fixed. One id under another name stays one entry. Each id keeps its
   history of status changes. The same content is not rewritten. `run.json` records what the run did with it
   (`register`).
+- `vulniproof fix plan` and `vulniproof fix start VR-###` (the first part of fix branches): `plan` groups the
+  open vulnerabilities of the matrix on main into fix records `VR-###`, one per set of packages that must move
+  together (matrix group, also-move pair, the same package in another place), ordered KEV, severity, number of
+  ids, packages in fix order (a package another one needs first); accepted risks are left out and named; a record
+  keeps its number while it covers the same packages. Written as `vulniproof/fixes/plan.json` (schema
+  `vulniproof-fix-plan/v1`) + `plan.md`, on main only, offline. `start` (on main, clean tree, plan committed)
+  creates the branch `fix/vuln-VR-###-<slug>` and `vulniproof/fixes/VR-###/` with `fix.json` (schema
+  `vulniproof-fix/v1`) and `dependencies.md`; it commits nothing, never pushes or merges. The register shows the
+  ids of a record as *being fixed* while its branch exists (local or origin).
 - A feature branch is checked against the dependency matrix on main: every `scan` / `advise` of the whole
   project off main compares the branch with `vulniproof/matrix.json` as committed on main (`origin/<main>`,
   else the local branch) and says *not compatible* (with each reason: a package moved outside a range another
