@@ -158,6 +158,11 @@ What it holds:
   file; earlier ones are in the git history of `matrix.json`. The first matrix says it has nothing to compare
   with.
 
+**Installs**: `vulniproof install` checks what it is about to install against the matrix on file (conflicting
+ties with both packages named, pins it moves away from, groups it splits; advice only, it never blocks) and, on
+main, updates the matrix after the install, like a scan (inventory only, no advisories). A package installed
+with plain `pip` is found at the next scan, as *newly on its own* or *added* in the change list.
+
 **Approval**: the matrix is approved when a maintainer commits it on main. A scan that finds the same content
 does not rewrite it (the date alone is no change). **A feature branch never changes it**: the run says
 `not written: branch ... is not the main branch` and the file stays as committed on main. A scan of part of

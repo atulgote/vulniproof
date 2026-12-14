@@ -19,6 +19,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   matrix on file, with that matrix's date and commit: packages added or removed, versions and pins changed, newly
   *on its own*, other flag changes, ties added or removed, ties that no longer hold, groups added, removed
   or changed (`changes` in matrix.json, a section in matrix.md, on screen, in the run note).
+- `install` checks the resolved set against the dependency matrix before installing, for the environment it
+  installs into: what it adds and moves, and each conflict with advice: an installed package that needs a moved
+  one inside a range the install leaves (both named, with the range), a requirement-file pin it moves away from,
+  a move-together group it splits. Advice only, the install goes ahead. On the main branch the matrix is
+  updated after the install, with its change list.
 - `init` asks which requirement files belong to each virtual environment (or `--pair ENV=FILE[,FILE]`) and keeps
   the answer in `settings.toml` `[environments]`. The coming dependency matrix uses it to mark a package installed
   in an environment but in none of its files as *installed, not declared*. An environment not named is checked

@@ -71,6 +71,22 @@ package. Give a version: `vulniproof check requests` is read as a file name.
    decision. It refuses a package reported **malicious** (exit 3) unless you name it with
    `--allow-malicious <name>`.
 
+   When the project has a dependency matrix (`vulniproof/matrix.json`), `install` also checks the resolved set
+   against it before installing, for the environment it installs into: what it adds and moves, and every
+   **conflict**: an installed package that needs a moved one inside a range the install leaves (both packages
+   are named, with the range), a requirement-file pin it moves away from, a move-together group it splits. Each
+   conflict comes with advice (keep the package inside the range, or move the other one too). It is advice
+   only: the install goes ahead. On the main branch the matrix is then updated, with its change list.
+
+   ```text
+   vulniproof: dependency matrix check (vulniproof/matrix.json, environment .venv):
+     adds 1: six 1.17.0
+     moves 1: numpy 2.1.3 -> 2.2.0
+     CONFLICT (tie): numpy -> 2.2.0: scipy 1.11.0 (installed) needs numpy `<2.2,>=1.21`
+       advice: keep numpy inside `<2.2,>=1.21` (add "numpy<2.2,>=1.21" to the install), or move scipy to a version that accepts numpy 2.2.0
+     1 conflict(s) with the matrix: advice only, the install goes ahead (BR-41)
+   ```
+
 2. Commit `vulniproof/decisions.json`. It records each finding you installed, with the date and your
    `git config user.name` (never an e-mail address). A finding's deadline counts from that date.
 

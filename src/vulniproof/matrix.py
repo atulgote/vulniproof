@@ -880,3 +880,96 @@ def _spec(d: Declared) -> str:
     if d.pinned and d.version:
         return f"=={d.version}"
     return f">={d.version}" if d.version else ""
+
+
+# ---------------------------------------------------------------- before an install (BR-12, VP-105)
+
+
+class Conflict(BaseModel):
+    """Something in the matrix that an install would break. Advice only: the install goes ahead (BR-41)."""
+
+    kind: Literal["tie", "pin", "group"]
+    package: str = Field(description="the package the install moves")
+    to: str = Field(description="the version the install puts in")
+    other: str = Field(description="tie: the installed package that needs it; pin: file:line; group: its name")
+    detail: str
+    advice: str
+
+
+class InstallCheck(BaseModel):
+    """What an install changes in one environment of the matrix, and what it conflicts with."""
+
+    environment: str | None = Field(description="the matrix environment installed into; None: not in the matrix")
+    changes: list[Change] = Field(default_factory=list, description="added / version changed in that environment")
+    conflicts: list[Conflict] = Field(default_factory=list)
+
+
+def _inside(version: str, limit: str) -> bool | None:
+    if limit == "any version":
+        return True
+    try:
+        return SpecifierSet(limit).contains(Version(version), prereleases=True)
+    except (InvalidVersion, ValueError):
+        return None
+
+
+def install_check(doc: Matrix, environment: str | None, resolved: dict[str, str]) -> InstallCheck:
+    """`resolved`: what pip would install, name -> version. Compares it with the matrix on file: in
+    `environment` (a matrix environment, or None when the install goes elsewhere) what is added or moved, which
+    installed packages need a moved one inside a range it leaves (ties), which pins it moves away from, and
+    which move-together groups it splits."""
+    current = {r.package: i.version for r in doc.rows for i in r.installed if i.environment == environment}
+    changes: list[Change] = []
+    moved: dict[str, str] = {}
+    where = environment or "-"
+    for name, version in sorted(resolved.items()):
+        old = current.get(name)
+        if old is None:
+            changes.append(Change(kind="added", package=name, where=where, before="not installed", after=version))
+            moved[name] = version
+        elif old != version:
+            changes.append(Change(kind="version changed", package=name, where=where, before=old, after=version))
+            moved[name] = version
+    conflicts: list[Conflict] = []
+    if environment is not None:
+        for t in doc.ties:
+            if t.where != environment or t.requires not in moved or t.package in moved:
+                continue
+            to = moved[t.requires]
+            if _inside(to, t.limit) is False:
+                conflicts.append(Conflict(
+                    kind="tie", package=t.requires, to=to, other=t.package,
+                    detail=f"{t.package} {t.version} (installed) needs {t.requires} `{t.limit}`",
+                    advice=f"keep {t.requires} inside `{t.limit}` (add \"{t.requires}{t.limit}\" to the install), "
+                    f"or move {t.package} to a version that accepts {t.requires} {to}",
+                ))  # fmt: skip
+    files = doc.pairs.get(environment or "", None)
+    for r in doc.rows:
+        new = moved.get(r.package)
+        if new is None:
+            continue
+        for d in r.declared:
+            if d.pinned and d.version and (files is None or d.file in files) and not _same(d.version, new):
+                conflicts.append(Conflict(
+                    kind="pin", package=r.package, to=new, other=f"{d.file}:{d.line}" if d.line else d.file,
+                    detail=f"{d.file} pins {r.package}=={d.version}",
+                    advice=f"change the pin to =={new} in {d.file} if you keep this install, or install "
+                    f"{r.package}=={d.version}",
+                ))  # fmt: skip
+    tied = {(c.package, c.other) for c in conflicts if c.kind == "tie"}
+    for g in doc.groups:
+        if environment is None or (g.places and environment not in g.places):
+            continue
+        moving = [p for p in g.packages if p in moved]
+        staying = [p for p in g.packages if p in current and p not in moved]
+        staying = [p for p in staying if not any((m, p) in tied for m in moving)]
+        if moving and staying:
+            conflicts.append(Conflict(
+                kind="group", package=", ".join(moving), to=", ".join(moved[p] for p in moving), other=g.name,
+                detail=f"group {g.name} moves together ({_few(g.reasons, 2)}); this install leaves "
+                f"{', '.join(staying)} as they are",
+                advice=f"move {', '.join(staying)} in the same step (vulniproof advise shows the versions), "
+                "or leave the group as it is",
+            ))  # fmt: skip
+    conflicts.sort(key=lambda c: (("tie", "pin", "group").index(c.kind), c.package, c.other))
+    return InstallCheck(environment=environment, changes=changes, conflicts=conflicts)
