@@ -549,7 +549,7 @@ def _branch_check(
         return None, f"branch check: no matrix on {main} yet (a scan on {main} generates it)"
     doc, against = found
     with progress.waiting("branch check against the matrix on main"):
-        m = dep_matrix.build(result, pairs, dep_matrix.pypi_lookup(http), doc.moves)
+        m = dep_matrix.build(result, pairs, dep_matrix.pypi_lookup(http), doc.moves, doc.impacts)
     check = dep_matrix.branch_check(doc, m, against)
     LOG.info("branch check against %s: %s", against, check.verdict.upper())
     for r in check.reasons:
@@ -573,7 +573,13 @@ def _write_matrix(
     folder = store.folder(root)
     before = dep_matrix.read(folder)
     with progress.waiting("dependency matrix"):
-        m = dep_matrix.build(result, pairs, dep_matrix.pypi_lookup(http), before.moves if before else None)
+        m = dep_matrix.build(
+            result,
+            pairs,
+            dep_matrix.pypi_lookup(http),
+            before.moves if before else None,
+            before.impacts if before else None,
+        )
     generated = dep_matrix.Generated(
         by=store.git_user(scanned) or "unknown",
         at=dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M UTC"),
@@ -595,7 +601,8 @@ def _write_matrix(
     counts = f"{len(m.rows)} packages, {own} on their own, {s.version_differs} pins differ, {s.groups} groups"
     if not changed:
         return f"unchanged ({counts})"
-    since = "first matrix" if changes.since is None else f"since {changes.since}: {dep_matrix.change_counts(changes)}"
+    counted = dep_matrix.change_counts(changes) if changes.items else "details only (see matrix.json)"
+    since = "first matrix" if changes.since is None else f"since {changes.since}: {counted}"
     _log_changes(changes)
     return f"written ({counts}; {since}): commit {store.FOLDER}/matrix.json and matrix.md on main, that is the approval"
 
@@ -608,6 +615,9 @@ def _matrix_after_install(root: str, cfg: Config, http: HttpClient) -> str:
     if g is not None and not g.is_main:
         return f"not written: branch {g.branch} is not the main branch {g.main_branch} (written on main only)"
     result = collect([root], list(cfg.exclude))
+    if not result.errors:  # the matrix keeps the open vulnerability ids current (BR-13)
+        with progress.waiting("advisories for the matrix"):
+            evaluate(result, http)
     if result.errors:
         return "not written: the project could not be read completely: " + "; ".join(result.errors[:3])
     team = store.matrix_path(root, root)

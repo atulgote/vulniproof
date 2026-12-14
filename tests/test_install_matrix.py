@@ -136,6 +136,6 @@ def test_an_install_on_main_updates_the_matrix_a_feature_branch_does_not(http: H
     git(proj, "switch", "-q", "main")
     (proj / "requirements.txt").write_text(REQ + "flask>=2.0\n", encoding="utf-8")
     note = _matrix_after_install(str(proj), Config(), http)
-    assert note.startswith("written (") and ": 1 added)" in note
+    assert note.startswith("written (") and ": 1 added, 2 vulnerability added)" in note
     doc = matrix.read(str(proj / "vulniproof"))
     assert doc is not None and doc.changes is not None and doc.changes.items[0].package == "flask"

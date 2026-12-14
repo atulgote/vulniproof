@@ -19,6 +19,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   matrix on file, with that matrix's date and commit: packages added or removed, versions and pins changed, newly
   *on its own*, other flag changes, ties added or removed, ties that no longer hold, groups added, removed
   or changed (`changes` in matrix.json, a section in matrix.md, on screen, in the run note).
+- The dependency matrix lays down, for every vulnerable package in every place, what its fix moves (`impacts`,
+  section 5 of `matrix.md`): the open ids, the group, the safe target (`advise`'s smallest safe step, else OSV's
+  fixed version, not checked), what moves with it, pip's proof, what the fix touches in the matrix (ties, pins,
+  group members) and a readiness. A scan keeps the last `advise` result while the version is the same. The
+  change list adds *vulnerability added*, *vulnerability closed* and *impact changed*. An install on main checks
+  the advisories again before it updates the matrix.
 - A feature branch is checked against the dependency matrix on main: every `scan` / `advise` of the whole
   project off main compares the branch with `vulniproof/matrix.json` as committed on main (`origin/<main>`,
   else the local branch) and says *not compatible* (with each reason: a package moved outside a range another

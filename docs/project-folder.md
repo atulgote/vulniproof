@@ -150,10 +150,18 @@ What it holds:
 - **Move-together groups**: packages pinned to each other or to one release series (`==2.5.1`, `>=0.21,<0.22`),
   the packages `advise` says must move together, and your team rules (below).
 - **Header**: who generated it (git user), branch, commit, date, vulniproof version, content hash.
+- **Open vulnerabilities: what a fix moves** (section 5 of `matrix.md`, `impacts` in `matrix.json`): for every
+  vulnerable package in every place, its open ids (worst severity, KEV), the group it moves with, the **safe
+  target** (from `advise`: the smallest safe step, checked against the rules and the matrix; else the version OSV
+  says fixes every id, not checked), what moves with it, pip's **proof** (and its note when pip could not
+  decide), what the fix **touches** in the matrix (a tie it leaves, the pins it changes, the group members it
+  leaves behind), and a **readiness**: ready / breaks a tie / blocked / no fix known / not proved. A scan keeps
+  the last `advise` result while the package and its version stay the same, so run `advise` on main to fill it.
 - **Changes since the last matrix**: when a scan writes the matrix again, it lists what changed against the
   matrix on file, with the date and commit of that matrix: packages *added* or *removed* (per environment and per
   requirement file), *version changed* (installed, or the pin in a file), *newly on its own* (an install from
   outside the requirement files), other *flag changed*, ties added or removed, ties that *no longer hold*,
+  vulnerability ids *added* or *closed*, a fix plan that changed (*impact changed*),
   and groups added, removed or changed. The list is in `matrix.md` (before section 1), in `matrix.json`
   (`changes`), on screen (the first 20) and in the run's `matrix` note. Only the last change list is kept in the
   file; earlier ones are in the git history of `matrix.json`. The first matrix says it has nothing to compare

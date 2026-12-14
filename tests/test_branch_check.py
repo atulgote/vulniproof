@@ -86,7 +86,7 @@ def test_every_run_off_main_records_the_check(http: HttpClient, tmp_path: Path) 
     args = ["scan", str(proj), "--no-ai", "--fail-on", "none", "-q"]
     assert main(args, http=http) == 0  # reported and recorded, not failing by default
     assert main([*args, "--fail-incompatible"], http=http) == 1  # a CI job / pre-commit hook fails
-    run = runs(proj)[-1]
+    run = [r for r in runs(proj) if "feature-urllib3" in r.name][-1]  # same second: names sort by branch
     rec = record(run)
     assert rec.matrix and rec.matrix.endswith("branch check: not compatible (1 reason(s), 0 warning(s))")
     check = rec.branch_check

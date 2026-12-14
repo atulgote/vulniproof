@@ -37,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from vulniproof.deps import TOOLING, _applies, _fits, _requirement
 from vulniproof.http import HttpClient, HttpError
-from vulniproof.model import ScanResult
+from vulniproof.model import AlsoMove, Finding, ScanResult
 from vulniproof.names import normalize
 
 Lookup = Callable[[str, str], "list[str] | None"]
@@ -274,6 +274,44 @@ class Move(BaseModel):
     reason: str
 
 
+Readiness = Literal[
+    "ready: pip proved the set installs",
+    "breaks a tie: move the other package too",
+    "blocked: see advise",
+    "pip could not install the set",
+    "no fix known",
+    "not proved: pip could not decide (see the proof note)",
+    "not proved: run vulniproof advise",
+]
+
+
+class Impact(BaseModel):
+    """BR-13: one vulnerable package in one place, before any fix starts: its open ids, the group it moves with,
+    the safe target, what moves with it, the proof, and what the fix touches in the matrix."""
+
+    package: str
+    version: str
+    place: str = Field(description="the environment or requirement file")
+    ids: list[str] = Field(description="the open vulnerability ids (canonical: CVE first)")
+    severity: str = Field(description="the worst of them, as the advisory sources state it")
+    kev: bool = Field(False, description="at least one is in CISA KEV")
+    groups: list[str] = Field(default_factory=list, description="matrix groups the package moves with")
+    target: str | None = Field(None, description="the safe target version; None: no fix known")
+    target_from: Literal["advise", "osv", "none"] = Field(
+        description="advise: the smallest safe step, checked against the rules and the matrix; osv: the version "
+        "OSV says fixes every id (not checked: run advise); none: no fix known. advise with no target: blocked or no "
+        "fix (advice_status)"
+    )
+    advice_status: str | None = Field(None, description="advise's status (RECOMMENDED, BLOCKED, ...); None: not run")
+    moves: list[AlsoMove] = Field(default_factory=list, description="other packages that change with the fix")
+    proof: str = Field("not run", description="pip's proof that the set installs: yes | no | not known | not run")
+    proof_note: str = Field("", description="advise's note on the proof, e.g. why pip could not decide")
+    impact: list[str] = Field(
+        default_factory=list, description="what the fix touches in the matrix: ties it leaves, pins, group members"
+    )
+    readiness: Readiness
+
+
 class Matrix(BaseModel):
     """The matrix content of one scan."""
 
@@ -285,6 +323,9 @@ class Matrix(BaseModel):
     moves: list[Move] = Field(default_factory=list, description="advise's also-move pairs in force")
     pairs: dict[str, list[str]] = Field(description="settings.toml [environments] used")
     lookups_failed: list[str] = Field(default_factory=list, description="PyPI look-ups that failed: ties unknown")
+    impacts: list[Impact] = Field(
+        default_factory=list, description="every vulnerable package by place: what its fix moves (BR-13)"
+    )
 
 
 def tight(spec: str | SpecifierSet) -> bool:
@@ -438,6 +479,7 @@ def build(
     pairs: dict[str, list[str]] | None = None,
     lookup: Lookup | None = None,
     before: list[Move] | None = None,
+    impacts_before: list[Impact] | None = None,
 ) -> Matrix:
     """The matrix of one scan. `lookup`: PyPI for requirement-only packages (None: offline, those ties unknown).
     `before`: the also-move pairs of the matrix on file; used when this run has no advice (a scan), as long as
@@ -460,7 +502,7 @@ def build(
         more, failed = _pypi_ties(rows, lookup)
         ties += more
     ties.sort(key=lambda t: (t.where, t.package, t.requires))
-    return Matrix(
+    m = Matrix(
         rows=rows,
         ties=ties,
         groups=groups(ties, result, moves),
@@ -468,6 +510,75 @@ def build(
         pairs=dict(pairs or {}),
         lookups_failed=failed,
     )
+    m.impacts = impacts(m, result, impacts_before)
+    return m
+
+
+def _newest(versions: list[str]) -> str | None:
+    try:
+        return max(versions, key=Version) if versions else None
+    except InvalidVersion:
+        return None
+
+
+def impacts(m: Matrix, result: ScanResult, before: list[Impact] | None = None) -> list[Impact]:
+    """BR-13, per vulnerable package and place. The target and what moves come from advise when it ran; a scan
+    keeps the last advise result while the package and its version are the same (`before`); else OSV's fixed
+    version, not checked. The impact is the install check of the target (and what moves with it) on the matrix."""
+    advice = {(a.location, a.package): a for a in result.advice}
+    old = {(i.place, i.package, i.version): i for i in before or []}
+    envs = {i.environment for r in m.rows for i in r.installed}
+    found: dict[tuple[str, str, str], list[Finding]] = {}
+    for f in result.findings:
+        for loc in f.locations:
+            found.setdefault((loc, f.package, f.version), []).append(f)
+    out: list[Impact] = []
+    for (place, pkg, version), fs in sorted(found.items()):
+        a, prev = advice.get((place, pkg)), old.get((place, pkg, version))
+        imp = Impact(
+            package=pkg,
+            version=version,
+            place=place,
+            ids=sorted({f.id for f in fs}),
+            severity=max(fs, key=lambda f: f.severity.rank).severity.value,
+            kev=any(f.kev for f in fs),
+            groups=[g.name for g in m.groups if pkg in g.packages and (not g.places or place in g.places)],
+            target_from="none",
+            readiness="no fix known",
+        )
+        if a is not None:
+            imp.target, imp.target_from, imp.advice_status = a.recommended, "advise", a.status
+            imp.moves, imp.proof, imp.proof_note = list(a.also_move), a.proof, a.proof_note
+        elif prev is not None and prev.target_from == "advise":
+            imp.target, imp.target_from, imp.advice_status = prev.target, "advise", prev.advice_status
+            imp.moves, imp.proof, imp.proof_note = prev.moves, prev.proof, prev.proof_note
+        else:
+            fixes = [f.next_fix for f in fs if f.next_fix]
+            imp.target = _newest(fixes) if len(fixes) == len(fs) else None
+            imp.target_from = "osv" if imp.target else "none"
+        tie = False
+        if imp.target:
+            moving = {pkg: imp.target, **{x.package: x.to for x in imp.moves}}
+            check = install_check(m, place, moving) if place in envs else install_check(m, None, moving, file=place)
+            imp.impact = [f"{c.kind}: {c.detail}" for c in check.conflicts]
+            tie = any(c.kind == "tie" for c in check.conflicts)
+        imp.readiness = (
+            "blocked: see advise"
+            if imp.advice_status == "BLOCKED"
+            else "no fix known"
+            if imp.target is None
+            else "breaks a tie: move the other package too"
+            if tie
+            else "ready: pip proved the set installs"
+            if imp.proof == "yes"
+            else "pip could not install the set"
+            if imp.proof == "no"
+            else "not proved: pip could not decide (see the proof note)"
+            if imp.proof == "not known"
+            else "not proved: run vulniproof advise"
+        )
+        out.append(imp)
+    return out
 
 
 # ---------------------------------------------------------------- the files on main (BR-10, BR-14; AD-27)
@@ -511,6 +622,8 @@ class Summary(BaseModel):
     ties_not_holding: int
     groups: int
     version_differs: int
+    open_ids: int = Field(0, description="open vulnerability ids (one id in two places counts once)")
+    vulnerable_packages: int = Field(0, description="package / place pairs with an open id")
 
 
 ChangeKind = Literal[
@@ -525,6 +638,9 @@ ChangeKind = Literal[
     "group added",
     "group removed",
     "group changed",
+    "vulnerability added",
+    "vulnerability closed",
+    "impact changed",
 ]
 CHANGE_ORDER: tuple[str, ...] = ChangeKind.__args__  # type: ignore[attr-defined]
 
@@ -591,6 +707,8 @@ def summary(m: Matrix) -> Summary:
         ties_not_holding=sum(t.holds is False for t in m.ties),
         groups=len(m.groups),
         version_differs=sum(r.version_differs for r in m.rows),
+        open_ids=len({v for i in m.impacts for v in i.ids}),
+        vulnerable_packages=len(m.impacts),
     )
 
 
@@ -689,6 +807,29 @@ def changes(before: MatrixDoc | None, now: Matrix) -> Changes:
                     after=f"{', '.join(ng.packages)} ({', '.join(ng.places)})",
                 )
             )
+
+    def ids(m: Matrix) -> dict[tuple[str, str, str], str]:
+        return {(i.place, i.package, v): i.version for i in m.impacts for v in i.ids}
+
+    old_v, new_v = ids(before), ids(now)
+    for place, pkg, vid in sorted(old_v.keys() | new_v.keys()):
+        if (place, pkg, vid) not in old_v:
+            items.append(Change(kind="vulnerability added", package=pkg, where=place, after=vid))
+        elif (place, pkg, vid) not in new_v:
+            items.append(Change(kind="vulnerability closed", package=pkg, where=place, before=vid))
+
+    def plan(i: Impact) -> str:
+        return f"target {i.target or 'none'} ({i.target_from}), {i.readiness}"
+
+    old_imp = {(i.place, i.package, i.version): i for i in before.impacts}
+    for imp in now.impacts:
+        was = old_imp.get((imp.place, imp.package, imp.version))
+        if was is not None and was.model_dump(exclude={"ids", "severity", "kev"}) != imp.model_dump(
+            exclude={"ids", "severity", "kev"}
+        ):
+            items.append(
+                Change(kind="impact changed", package=imp.package, where=imp.place, before=plan(was), after=plan(imp))
+            )
     items.sort(key=lambda c: (CHANGE_ORDER.index(c.kind), c.where, c.package))
     return Changes(since=before.generated.at, since_commit=before.generated.commit, items=items)
 
@@ -781,7 +922,11 @@ def markdown(doc: MatrixDoc) -> str:
         lines += [f"| `{f}` | {c.declared} | {c.not_installed} |" for f, c in doc.summary.requirement_files.items()]
         lines.append("")
     s = doc.summary
-    lines += [f"Ties: {s.ties} ({s.ties_not_holding} not holding). Move-together groups: {s.groups}.", ""]
+    lines += [
+        f"Ties: {s.ties} ({s.ties_not_holding} not holding). Move-together groups: {s.groups}. "
+        f"Open vulnerability ids: {s.open_ids}, in {s.vulnerable_packages} package / place pair(s) (section 5).",
+        "",
+    ]
     if doc.lookups_failed:
         lines += [f"PyPI look-ups that failed (their ties are not known): {', '.join(doc.lookups_failed)}.", ""]
 
@@ -870,7 +1015,28 @@ def markdown(doc: MatrixDoc) -> str:
                 limits = _few(tight_by.get((e, r.package), []), 2)
                 lines.append(f"| {r.package} | {i.version} | {flag} | {decl} | {_few(i.pulled_in_by)} | {limits} |")
         lines.append("")
-    lines += ["## 5. Everything else", "",
+    lines += ["## 5. Open vulnerabilities: what a fix moves", "",
+              "For each vulnerable package: the safe target, what moves with it, pip's proof, and what the fix "
+              "touches in this matrix. *advise*: the smallest safe step, checked against the rules and the matrix; "
+              "*osv*: the version that fixes every id, not checked (run `vulniproof advise`).", ""]  # fmt: skip
+    if doc.impacts:
+        lines += [
+            "| Package | Where | Ids | Worst | KEV | Group | Safe target | Moves with it | Proof | Fix touches | "
+            "Readiness |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for imp in doc.impacts:
+            target = f"{imp.target} ({imp.target_from})" if imp.target else "none"
+            moves = _few([f"{x.package} {x.version} -> {x.to}" for x in imp.moves], 3)
+            lines.append(
+                f"| {imp.package} {imp.version} | `{imp.place}` | {_few(imp.ids, 3)} | {imp.severity} | "
+                f"{'yes' if imp.kev else ''} | {', '.join(imp.groups)} | {target} | {moves} | {imp.proof} | "
+                f"{_few(imp.impact, 2)} | {imp.readiness} |"
+            )
+    else:
+        lines.append("None: no open vulnerability id in this project.")
+    lines.append("")
+    lines += ["## 6. Everything else", "",
               f"All {len(doc.ties)} ties (every range, also the loose ones), the full hash and every field:",
               f"`matrix.json` (schema `{SCHEMA}`).", ""]  # fmt: skip
     return "\n".join(lines)
@@ -913,15 +1079,22 @@ def _inside(version: str, limit: str) -> bool | None:
         return None
 
 
-def install_check(doc: Matrix, environment: str | None, resolved: dict[str, str]) -> InstallCheck:
+def install_check(
+    doc: Matrix, environment: str | None, resolved: dict[str, str], *, file: str | None = None
+) -> InstallCheck:
     """`resolved`: what pip would install, name -> version. Compares it with the matrix on file: in
     `environment` (a matrix environment, or None when the install goes elsewhere) what is added or moved, which
     installed packages need a moved one inside a range it leaves (ties), which pins it moves away from, and
-    which move-together groups it splits."""
-    current = {r.package: i.version for r in doc.rows for i in r.installed if i.environment == environment}
+    which move-together groups it splits. `file`: the same for a requirement file (its declared versions and its
+    ties from PyPI) instead of an environment; pins are then checked in every file."""
+    place = environment if file is None else file
+    if file is None:
+        current = {r.package: i.version for r in doc.rows for i in r.installed if i.environment == environment}
+    else:
+        current = {r.package: d.version for r in doc.rows for d in r.declared if d.file == file and d.version}
     changes: list[Change] = []
     moved: dict[str, str] = {}
-    where = environment or "-"
+    where = place or "-"
     for name, version in sorted(resolved.items()):
         old = current.get(name)
         if old is None:
@@ -931,19 +1104,20 @@ def install_check(doc: Matrix, environment: str | None, resolved: dict[str, str]
             changes.append(Change(kind="version changed", package=name, where=where, before=old, after=version))
             moved[name] = version
     conflicts: list[Conflict] = []
-    if environment is not None:
+    if place is not None:
         for t in doc.ties:
-            if t.where != environment or t.requires not in moved or t.package in moved:
+            if t.where != place or t.requires not in moved or t.package in moved:
                 continue
             to = moved[t.requires]
             if _inside(to, t.limit) is False:
                 conflicts.append(Conflict(
                     kind="tie", package=t.requires, to=to, other=t.package,
-                    detail=f"{t.package} {t.version} (installed) needs {t.requires} `{t.limit}`",
+                    detail=f"{t.package} {t.version} ({'installed' if file is None else 'declared'}) needs "
+                    f"{t.requires} `{t.limit}`",
                     advice=f"keep {t.requires} inside `{t.limit}` (add \"{t.requires}{t.limit}\" to the install), "
                     f"or move {t.package} to a version that accepts {t.requires} {to}",
                 ))  # fmt: skip
-    files = doc.pairs.get(environment or "", None)
+    files = doc.pairs.get(environment or "", None) if file is None else None
     for r in doc.rows:
         new = moved.get(r.package)
         if new is None:
@@ -958,7 +1132,7 @@ def install_check(doc: Matrix, environment: str | None, resolved: dict[str, str]
                 ))  # fmt: skip
     tied = {(c.package, c.other) for c in conflicts if c.kind == "tie"}
     for g in doc.groups:
-        if environment is None or (g.places and environment not in g.places):
+        if place is None or (g.places and place not in g.places):
             continue
         moving = [p for p in g.packages if p in moved]
         staying = [p for p in g.packages if p in current and p not in moved]

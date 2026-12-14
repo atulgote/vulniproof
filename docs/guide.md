@@ -227,7 +227,9 @@ Every `scan` / `advise` of the whole project on the main branch writes `vulnipro
 `vulniproof/matrix.md`: every package by environment and requirement file (declared, pulled in, environment
 tooling, on its own, not installed), pins that differ, every tie and whether it holds, and the groups that move
 together. When it is written again it lists what changed since the last one (added, removed, version changed,
-newly on its own, ties and groups), dated. Commit it on main: that is its approval; a feature branch never
+newly on its own, ties and groups, vulnerability ids added or closed), dated. For every open vulnerability it
+also lays down what the fix moves: the safe target, the packages that move with it, pip's proof and what the
+fix touches in the matrix (run `advise` on main for the checked target). Commit it on main: that is its approval; a feature branch never
 changes it. Details:
 [project folder, step 2](project-folder.md#step-2-the-dependency-matrix-generated-on-main).
 
