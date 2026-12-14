@@ -25,6 +25,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
   group members) and a readiness. A scan keeps the last `advise` result while the version is the same. The
   change list adds *vulnerability added*, *vulnerability closed* and *impact changed*. An install on main checks
   the advisories again before it updates the matrix.
+- The vulnerability register: the same runs on main that write the matrix write `vulniproof/register.json`
+  (schema `vulniproof-register/v1`) and `vulniproof/register.md`: every vulnerability id ever found on main, one
+  status at a time: *open*, *being fixed* (a fix record VR-### is under way), *accepted risk* (an exception
+  covers it in every place it is open) or *fixed* (gone from a run of a clean tree on main, with the last run
+  that found it and the run that no longer does as evidence). Found again after a fix: *reopened*. A run with
+  uncommitted changes never marks an id fixed. One id under another name stays one entry. Each id keeps its
+  history of status changes. The same content is not rewritten. `run.json` records what the run did with it
+  (`register`).
 - A feature branch is checked against the dependency matrix on main: every `scan` / `advise` of the whole
   project off main compares the branch with `vulniproof/matrix.json` as committed on main (`origin/<main>`,
   else the local branch) and says *not compatible* (with each reason: a package moved outside a range another

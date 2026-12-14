@@ -63,7 +63,8 @@ def test_scan_saves_the_run_in_the_project_folder(saving: None, http: HttpClient
     assert code == 0
     folder = proj / "vulniproof"
     assert {p.name for p in folder.iterdir()} == {
-        "README.md", ".gitignore", "settings.toml", "runs", "matrix.json", "matrix.md"
+        "README.md", ".gitignore", "settings.toml", "runs", "matrix.json", "matrix.md",
+        "register.json", "register.md",
     }  # fmt: skip
     assert store.AUTO_MARK in (folder / "settings.toml").read_text(encoding="utf-8")
     [run] = runs(proj)

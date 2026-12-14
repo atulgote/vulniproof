@@ -122,6 +122,19 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("progress.py", "while not stop.wait(HEARTBEAT):", "while not stop.wait(HEARTBEAT * 1000):",
      "no 'still working' line during a long wait"),
     ("output/markdown.py", 'fence = "`" * (longest + 1)', 'fence = "`"', "a backtick in a path breaks the code span"),
+    ("register.py", "        if dirty:\n            out.not_confirmed.append(e.id)\n            continue\n", "",
+     "a run with uncommitted changes marks ids fixed (not evidence)"),
+    ("register.py", 'if all(f.policy == "excepted" for f in found):', 'if any(f.policy == "excepted" for f in found):',
+     "an exception in one place makes the id accepted risk everywhere"),
+    ("register.py", "if names & {e.id, *e.aliases}:", "if f.id == e.id:",
+     "the same id under another name becomes a second entry"),
+    ("register.py", 'if key in by_entry or e.status == "fixed":', "if key in by_entry:",
+     "a fixed id gets a new 'fixed' event every run"),
+    ("register.py", "out.setdefault(i, name)", "out[i] = name", "evidence before = the oldest run, not the newest"),
+    ("register.py", "if not isinstance(rec, dict) or (rec.get(\"git\") or {}).get(\"branch\") != main_branch:",
+     "if not isinstance(rec, dict):", "a feature-branch run counts as evidence on main"),
+    ("cli.py", "    if register.same(before, entries):\n", "    if False:\n",
+     "the register is rewritten by every run (noise in every commit)"),
 ]  # fmt: skip
 
 

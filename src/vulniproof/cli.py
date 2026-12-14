@@ -10,7 +10,7 @@ import re
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__, advise, compat, deps, horizon, install, progress, store
+from vulniproof import __version__, advise, compat, deps, horizon, install, progress, register, store
 from vulniproof import decisions as records
 from vulniproof import matrix as dep_matrix
 from vulniproof import policy as policy_engine
@@ -516,8 +516,53 @@ def _matrix(
         note += f"; {said}"
     else:
         note = _write_matrix(run.root, scanned, g, result, pairs, http, main)
+        run.register = _write_register(run, scanned, g, result, main)
+    if run.register is None:  # the same rules as the matrix (AD-27, AD-28)
+        run.register = note.split("; branch check")[0]
     LOG.info("dependency matrix: %s", note)
+    LOG.info("vulnerability register: %s", run.register)
     return note
+
+
+def _write_register(run: store.Run, scanned: str, g: store.GitFacts | None, result: ScanResult, main: str) -> str:
+    """BR-21 (AD-28): the register follows the matrix: a complete run of the whole project on main."""
+    folder = store.folder(run.root)
+    before = register.read(folder)
+    gone = {e.id for e in (before.entries if before else []) if e.status != "fixed"}
+    seen = register.last_seen(os.path.join(folder, store.RUNS), main, gone, skip=run.name) if gone else {}
+    at = register.now()
+    commit = g.commit if g else None
+    entries, out = register.update(
+        before, result, at=at, run=run.name, commit=commit, dirty=bool(g and g.dirty), last_seen=seen
+    )
+    parts = [f"{len(x)} {k}" for k, x in (("new", out.opened), ("reopened", out.reopened), ("fixed", out.fixed),
+                                          ("now accepted risk", out.accepted)) if x]  # fmt: skip
+    if out.not_confirmed:
+        parts.append(f"{len(out.not_confirmed)} not found but not marked fixed (uncommitted changes: not evidence)")
+    s = register.summary(entries)
+    counts = f"{s.open} open, {s.being_fixed} being fixed, {s.accepted_risk} accepted risk, {s.fixed} fixed"
+    done = f"this run: {'; '.join(parts)}" if parts else ""
+    if register.same(before, entries):
+        return f"unchanged ({counts}{'; ' + done if done else ''})"
+    doc = register.RegisterDoc(
+        project=os.path.basename(scanned),
+        updated=register.Updated(
+            by=store.git_user(scanned) or "unknown", at=at, run=run.name, branch=g.branch if g else None,
+            commit=commit, tool_version=__version__,
+        ),
+        summary=s,
+        entries=entries,
+    )  # fmt: skip
+    try:
+        register.write(folder, doc)
+    except OSError as exc:
+        LOG.error("vulnerability register not written: %s", exc)
+        return f"not written: {exc}"
+    for kind, ids in (("new", out.opened), ("reopened", out.reopened), ("fixed", out.fixed)):
+        for i in ids[:SHOWN_CHANGES]:
+            LOG.info("      %s: %s", kind, i)
+    tail = f"commit {store.FOLDER}/register.json and register.md on main"
+    return f"written ({counts}; {done or 'details changed'}): {tail}"
 
 
 def _whole(paths: list[str], scanned: str) -> bool:

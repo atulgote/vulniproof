@@ -233,6 +233,13 @@ fix touches in the matrix (run `advise` on main for the checked target). Commit 
 changes it. Details:
 [project folder, step 2](project-folder.md#step-2-the-dependency-matrix-generated-on-main).
 
+### The vulnerability register
+
+The same runs on main write `vulniproof/register.json` and `register.md`: every vulnerability id ever found on
+main, with its status (*open*, *being fixed*, *accepted risk* when an exception covers it everywhere, *fixed*)
+and, once fixed, the runs before and after as evidence. A run with uncommitted changes never marks an id fixed.
+Details: [project folder, step 4](project-folder.md#step-4-merge-then-verify-on-main).
+
 ### A feature branch against the matrix on main
 
 Every `scan` / `advise` of the whole project on a branch other than main compares the branch's dependencies

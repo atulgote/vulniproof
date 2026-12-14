@@ -1,0 +1,351 @@
+{
+  "$defs": {
+    "Entry": {
+      "additionalProperties": false,
+      "description": "One vulnerability id, as the advisory sources name it (canonical: CVE first, else GHSA, else the source id).",
+      "properties": {
+        "accepted": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "accepted risk: the exception (owner: reason, until date)",
+          "title": "Accepted"
+        },
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "fix": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fixed_by": {
+          "description": "versions that fix it (OSV)",
+          "items": {
+            "type": "string"
+          },
+          "title": "Fixed By",
+          "type": "array"
+        },
+        "history": {
+          "description": "every change of status, oldest first",
+          "items": {
+            "$ref": "#/$defs/Event"
+          },
+          "title": "History",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kev": {
+          "default": false,
+          "title": "Kev",
+          "type": "boolean"
+        },
+        "malicious": {
+          "default": false,
+          "title": "Malicious",
+          "type": "boolean"
+        },
+        "open_in": {
+          "description": "where it is open now; empty once fixed",
+          "items": {
+            "$ref": "#/$defs/Place"
+          },
+          "title": "Open In",
+          "type": "array"
+        },
+        "packages": {
+          "description": "the packages it was found in",
+          "items": {
+            "type": "string"
+          },
+          "title": "Packages",
+          "type": "array"
+        },
+        "severity": {
+          "description": "as the advisory sources state it, the latest seen",
+          "title": "Severity",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "being fixed",
+            "fixed",
+            "accepted risk"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "packages",
+        "severity",
+        "status",
+        "history"
+      ],
+      "title": "Entry",
+      "type": "object"
+    },
+    "Event": {
+      "description": "A change of status, with the run that shows it.",
+      "properties": {
+        "at": {
+          "description": "UTC, YYYY-MM-DD HH:MM",
+          "title": "At",
+          "type": "string"
+        },
+        "before_run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "fixed: the last run on main that still found it (the evidence before)",
+          "title": "Before Run"
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the commit that run scanned",
+          "title": "Commit"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the run folder (vulniproof/runs/<name>) that shows it",
+          "title": "Run"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "being fixed",
+            "fixed",
+            "accepted risk"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "at"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "FixRecord": {
+      "description": "The fix record working on it (set by `vulniproof fix start`, VP-109).",
+      "properties": {
+        "branch": {
+          "default": "",
+          "title": "Branch",
+          "type": "string"
+        },
+        "vr": {
+          "description": "VR-###",
+          "title": "Vr",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vr"
+      ],
+      "title": "FixRecord",
+      "type": "object"
+    },
+    "Place": {
+      "properties": {
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "place": {
+          "description": "the environment or requirement file",
+          "title": "Place",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "version",
+        "place"
+      ],
+      "title": "Place",
+      "type": "object"
+    },
+    "Summary": {
+      "properties": {
+        "accepted_risk": {
+          "default": 0,
+          "title": "Accepted Risk",
+          "type": "integer"
+        },
+        "being_fixed": {
+          "default": 0,
+          "title": "Being Fixed",
+          "type": "integer"
+        },
+        "fixed": {
+          "default": 0,
+          "title": "Fixed",
+          "type": "integer"
+        },
+        "open": {
+          "default": 0,
+          "title": "Open",
+          "type": "integer"
+        }
+      },
+      "title": "Summary",
+      "type": "object"
+    },
+    "Updated": {
+      "description": "The run that last changed the register. Not compared: the same entries again leave the file as it is.",
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        },
+        "by": {
+          "description": "the git user (user.name) of the scanned project",
+          "title": "By",
+          "type": "string"
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit"
+        },
+        "run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run"
+        },
+        "tool_version": {
+          "title": "Tool Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "at",
+        "tool_version"
+      ],
+      "title": "Updated",
+      "type": "object"
+    }
+  },
+  "description": "vulniproof/register.json: one per project, written on main only.",
+  "properties": {
+    "entries": {
+      "items": {
+        "$ref": "#/$defs/Entry"
+      },
+      "title": "Entries",
+      "type": "array"
+    },
+    "project": {
+      "title": "Project",
+      "type": "string"
+    },
+    "schema": {
+      "const": "vulniproof-register/v1",
+      "default": "vulniproof-register/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "summary": {
+      "$ref": "#/$defs/Summary"
+    },
+    "updated": {
+      "$ref": "#/$defs/Updated"
+    }
+  },
+  "required": [
+    "project",
+    "updated",
+    "summary",
+    "entries"
+  ],
+  "title": "RegisterDoc",
+  "type": "object"
+}

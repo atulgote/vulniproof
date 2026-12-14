@@ -361,6 +361,19 @@
       "title": "Project",
       "type": "string"
     },
+    "register": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "what this run did with vulniproof/register.json: written, unchanged, or why not (BR-21)",
+      "title": "Register"
+    },
     "reports": {
       "description": "files of this run, in its folder",
       "items": {
