@@ -130,7 +130,9 @@ Every `scan` and `advise` of the whole project on the main branch writes the dep
 Nothing to run by hand; the log says what happened:
 
 ```text
-dependency matrix: written (306 packages, 0 on their own, 1 pins differ, 17 groups): commit vulniproof/matrix.json and matrix.md on main, that is the approval
+dependency matrix: written (306 packages, 0 on their own, 1 pins differ, 17 groups; since 2026-12-13 22:10 UTC: 1 version changed, 1 newly on its own): commit vulniproof/matrix.json and matrix.md on main, that is the approval
+      version changed: pyyaml in requirements.txt (==6.0.2 -> ==6.0.3)
+      newly on its own: rich in .venv (not installed -> 14.0.0)
 ```
 
 What it holds:
@@ -147,6 +149,14 @@ What it holds:
 - **Move-together groups**: packages pinned to each other or to one release series (`==2.5.1`, `>=0.21,<0.22`),
   the packages `advise` says must move together, and your team rules (below).
 - **Header**: who generated it (git user), branch, commit, date, vulniproof version, content hash.
+- **Changes since the last matrix**: when a scan writes the matrix again, it lists what changed against the
+  matrix on file, with the date and commit of that matrix: packages *added* or *removed* (per environment and per
+  requirement file), *version changed* (installed, or the pin in a file), *newly on its own* (an install from
+  outside the requirement files), other *flag changed*, ties added or removed, ties that *no longer hold*,
+  and groups added, removed or changed. The list is in `matrix.md` (before section 1), in `matrix.json`
+  (`changes`), on screen (the first 20) and in the run's `matrix` note. Only the last change list is kept in the
+  file; earlier ones are in the git history of `matrix.json`. The first matrix says it has nothing to compare
+  with.
 
 **Approval**: the matrix is approved when a maintainer commits it on main. A scan that finds the same content
 does not rewrite it (the date alone is no change). **A feature branch never changes it**: the run says

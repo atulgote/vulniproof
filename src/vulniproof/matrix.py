@@ -513,17 +513,55 @@ class Summary(BaseModel):
     version_differs: int
 
 
+ChangeKind = Literal[
+    "added",
+    "removed",
+    "version changed",
+    "newly on its own",
+    "flag changed",
+    "tie added",
+    "tie removed",
+    "tie no longer holds",
+    "group added",
+    "group removed",
+    "group changed",
+]
+CHANGE_ORDER: tuple[str, ...] = ChangeKind.__args__  # type: ignore[attr-defined]
+
+
+class Change(BaseModel):
+    """One difference between the matrix on file and this one (BR-11)."""
+
+    kind: ChangeKind
+    package: str = Field(description="the package; for a tie: 'package -> requires'; for a group: its name")
+    where: str = Field(description="the environment or requirement file; for a group: its places")
+    before: str = ""
+    after: str = ""
+
+
+class Changes(BaseModel):
+    """What changed since the matrix this one replaces. Earlier changes: the git history of matrix.json."""
+
+    since: str | None = Field(description="date of the matrix this one replaces (its generated.at); None: the first")
+    since_commit: str | None = Field(None, description="the commit that matrix was generated at")
+    items: list[Change] = Field(default_factory=list)
+
+
 class MatrixDoc(Matrix):
     """vulniproof/matrix.json (schema vulniproof-matrix/v1): one per project, written on main only."""
 
     schema_: Literal["vulniproof-matrix/v1"] = Field(SCHEMA, alias="schema")
     project: str
     generated: Generated
-    content_sha256: str = Field(description="sha256 of the content (everything but `generated` and `summary`)")
+    content_sha256: str = Field(
+        description="sha256 of the content (everything but `generated`, `summary` and `changes`)"
+    )
     summary: Summary
+    changes: Changes | None = Field(None, description="what changed since the matrix this one replaced (BR-11)")
 
 
 def content_hash(m: Matrix) -> str:
+    """Over the Matrix fields only: who, when, the summary and the change list do not count."""
     body = Matrix.model_validate(m.model_dump()).model_dump(mode="json", by_alias=True)
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -560,10 +598,105 @@ def envs_scanned(m: Matrix) -> bool:
     return any(r.installed for r in m.rows)
 
 
-def document(m: Matrix, *, project: str, generated: Generated) -> MatrixDoc:
+def document(m: Matrix, *, project: str, generated: Generated, changes: Changes | None = None) -> MatrixDoc:
     return MatrixDoc(
-        **m.model_dump(), project=project, generated=generated, content_sha256=content_hash(m), summary=summary(m)
+        **m.model_dump(),
+        project=project,
+        generated=generated,
+        content_sha256=content_hash(m),
+        summary=summary(m),
+        changes=changes,
     )
+
+
+def changes(before: MatrixDoc | None, now: Matrix) -> Changes:
+    """The change list of BR-11: `now` against the matrix on file."""
+    if before is None:
+        return Changes(since=None)
+    items: list[Change] = []
+
+    def installed(m: Matrix) -> dict[tuple[str, str], Installed]:
+        return {(i.environment, r.package): i for r in m.rows for i in r.installed}
+
+    old_i, new_i = installed(before), installed(now)
+    for key in sorted(old_i.keys() | new_i.keys()):
+        where, pkg = key
+        o, n = old_i.get(key), new_i.get(key)
+        if o is None and n is not None:
+            kind: ChangeKind = "newly on its own" if n.flag == "on its own" else "added"
+            items.append(Change(kind=kind, package=pkg, where=where, before="not installed", after=n.version))
+        elif n is None and o is not None:
+            items.append(Change(kind="removed", package=pkg, where=where, before=o.version, after="not installed"))
+        elif o is not None and n is not None:
+            if o.version != n.version:
+                items.append(
+                    Change(kind="version changed", package=pkg, where=where, before=o.version, after=n.version)
+                )
+            if o.flag != n.flag:
+                kind = "newly on its own" if n.flag == "on its own" else "flag changed"
+                items.append(Change(kind=kind, package=pkg, where=where, before=o.flag, after=n.flag))
+
+    def declared(m: Matrix) -> dict[tuple[str, str], str]:
+        found: dict[tuple[str, str], list[str]] = {}
+        for r in m.rows:
+            for d in r.declared:
+                found.setdefault((d.file, r.package), []).append(_spec(d) or "any version")
+        return {k: ", ".join(sorted(v)) for k, v in found.items()}
+
+    old_d, new_d = declared(before), declared(now)
+    for where, pkg in sorted(old_d.keys() | new_d.keys()):
+        o_spec, n_spec = old_d.get((where, pkg)), new_d.get((where, pkg))
+        if o_spec is None:
+            items.append(Change(kind="added", package=pkg, where=where, before="not declared", after=n_spec or ""))
+        elif n_spec is None:
+            items.append(Change(kind="removed", package=pkg, where=where, before=o_spec, after="not declared"))
+        elif o_spec != n_spec:
+            items.append(Change(kind="version changed", package=pkg, where=where, before=o_spec, after=n_spec))
+
+    def ties(m: Matrix) -> dict[tuple[str, str, str, str], Tie]:
+        return {(t.where, t.package, t.requires, t.limit): t for t in m.ties}
+
+    old_t, new_t = ties(before), ties(now)
+    for tkey in sorted(old_t.keys() | new_t.keys()):
+        where, pkg, req, limit = tkey
+        name = f"{pkg} -> {req}"
+        ot, nt = old_t.get(tkey), new_t.get(tkey)
+        if ot is None and nt is not None:
+            items.append(Change(kind="tie added", package=name, where=where, after=f"`{limit}`"))
+        elif nt is None and ot is not None:
+            items.append(Change(kind="tie removed", package=name, where=where, before=f"`{limit}`"))
+        if nt is not None and nt.holds is False and (ot is None or ot.holds is not False):
+            items.append(Change(kind="tie no longer holds", package=name, where=where, after=f"`{limit}`"))
+
+    old_g, new_g = {g.name: g for g in before.groups}, {g.name: g for g in now.groups}
+    for name in sorted(old_g.keys() | new_g.keys()):
+        og, ng = old_g.get(name), new_g.get(name)
+        if og is None and ng is not None:
+            items.append(
+                Change(kind="group added", package=name, where=", ".join(ng.places), after=", ".join(ng.packages))
+            )
+        elif ng is None and og is not None:
+            items.append(
+                Change(kind="group removed", package=name, where=", ".join(og.places), before=", ".join(og.packages))
+            )
+        elif og is not None and ng is not None and (og.packages, og.places) != (ng.packages, ng.places):
+            items.append(
+                Change(
+                    kind="group changed",
+                    package=name,
+                    where=", ".join(ng.places),
+                    before=f"{', '.join(og.packages)} ({', '.join(og.places)})",
+                    after=f"{', '.join(ng.packages)} ({', '.join(ng.places)})",
+                )
+            )
+    items.sort(key=lambda c: (CHANGE_ORDER.index(c.kind), c.where, c.package))
+    return Changes(since=before.generated.at, since_commit=before.generated.commit, items=items)
+
+
+def change_counts(ch: Changes) -> str:
+    """'1 added, 2 version changed' in the fixed kind order; 'no change' when empty."""
+    counts = {k: sum(c.kind == k for c in ch.items) for k in CHANGE_ORDER}
+    return ", ".join(f"{n} {k}" for k, n in counts.items() if n) or "no change"
 
 
 def read(folder: str) -> MatrixDoc | None:
@@ -621,9 +754,22 @@ def markdown(doc: MatrixDoc) -> str:
         "wheel, which come with the environment; **on its own** = not declared and nothing declared needs it (an",
         "install from outside the requirement files); **not installed** = declared, missing in the environment.",
         "",
-        "## 1. Summary",
-        "",
     ]
+    if (ch := doc.changes) is not None:
+        lines += ["## Changes since the last matrix", ""]
+        if ch.since is None:
+            lines.append("This is the first matrix of the project: nothing to compare with.")
+        else:
+            at = f" (`{ch.since_commit[:7]}`)" if ch.since_commit else ""
+            lines.append(
+                f"Since the matrix of {ch.since}{at}: {change_counts(ch)}. "
+                "Earlier changes: the git history of `matrix.json`."
+            )
+            if ch.items:
+                lines += ["", "| Change | Package | Where | Before | After |", "| --- | --- | --- | --- | --- |"]
+                lines += [f"| {c.kind} | {c.package} | `{c.where}` | {c.before} | {c.after} |" for c in ch.items]
+        lines.append("")
+    lines += ["## 1. Summary", ""]
     if envs:
         lines += ["| Environment | Packages | Declared | Pulled in | Tooling | On its own |",
                   "| --- | ---: | ---: | ---: | ---: | ---: |"]  # fmt: skip

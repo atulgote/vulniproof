@@ -210,7 +210,9 @@ with findings it is tied to, `also_at`, `verdict`), and the result has `fix_orde
 Every `scan` / `advise` of the whole project on the main branch writes `vulniproof/matrix.json` and
 `vulniproof/matrix.md`: every package by environment and requirement file (declared, pulled in, environment
 tooling, on its own, not installed), pins that differ, every tie and whether it holds, and the groups that move
-together. Commit it on main: that is its approval; a feature branch never changes it. Details:
+together. When it is written again it lists what changed since the last one (added, removed, version changed,
+newly on its own, ties and groups), dated. Commit it on main: that is its approval; a feature branch never
+changes it. Details:
 [project folder, step 2](project-folder.md#step-2-the-dependency-matrix-generated-on-main).
 
 ### Team rules: the matrix file you write

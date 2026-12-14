@@ -1,5 +1,96 @@
 {
   "$defs": {
+    "Change": {
+      "description": "One difference between the matrix on file and this one (BR-11).",
+      "properties": {
+        "after": {
+          "default": "",
+          "title": "After",
+          "type": "string"
+        },
+        "before": {
+          "default": "",
+          "title": "Before",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "added",
+            "removed",
+            "version changed",
+            "newly on its own",
+            "flag changed",
+            "tie added",
+            "tie removed",
+            "tie no longer holds",
+            "group added",
+            "group removed",
+            "group changed"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "package": {
+          "description": "the package; for a tie: 'package -> requires'; for a group: its name",
+          "title": "Package",
+          "type": "string"
+        },
+        "where": {
+          "description": "the environment or requirement file; for a group: its places",
+          "title": "Where",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "package",
+        "where"
+      ],
+      "title": "Change",
+      "type": "object"
+    },
+    "Changes": {
+      "description": "What changed since the matrix this one replaces. Earlier changes: the git history of matrix.json.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "date of the matrix this one replaces (its generated.at); None: the first",
+          "title": "Since"
+        },
+        "since_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the commit that matrix was generated at",
+          "title": "Since Commit"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "title": "Changes",
+      "type": "object"
+    },
     "Declared": {
       "description": "One place that declares the package.",
       "properties": {
@@ -449,8 +540,20 @@
   },
   "description": "vulniproof/matrix.json (schema vulniproof-matrix/v1): one per project, written on main only.",
   "properties": {
+    "changes": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Changes"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "what changed since the matrix this one replaced (BR-11)"
+    },
     "content_sha256": {
-      "description": "sha256 of the content (everything but `generated` and `summary`)",
+      "description": "sha256 of the content (everything but `generated`, `summary` and `changes`)",
       "title": "Content Sha256",
       "type": "string"
     },

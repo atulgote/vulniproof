@@ -33,6 +33,8 @@ def test_written_on_main_only_and_a_feature_branch_never_changes_it(http: HttpCl
     doc = json.loads((proj / "vulniproof" / "matrix.json").read_text(encoding="utf-8"))
     assert doc["schema"] == "vulniproof-matrix/v1" and doc["project"] == "repo"
     assert doc["generated"]["branch"] == "main" and doc["generated"]["commit"] == git(proj, "rev-parse", "HEAD")
+    first_at = doc["generated"]["at"]
+    assert doc["changes"] == {"since": None, "since_commit": None, "items": []}
     assert [p["package"] for p in doc["packages"]] == ["requests"]
     md = (proj / "vulniproof" / "matrix.md").read_text(encoding="utf-8")
     assert md.startswith("# Dependency matrix: repo") and "## 2. Needs a look" in md and "SAMPLE" not in md
@@ -49,9 +51,14 @@ def test_written_on_main_only_and_a_feature_branch_never_changes_it(http: HttpCl
     # back on main with the change: written again
     git(proj, "switch", "-q", "main")
     (proj / "requirements.txt").write_text(REQ + "flask>=2.0\n", encoding="utf-8")
-    assert record(scan(proj, http)).matrix.startswith("written")  # type: ignore[union-attr]
+    note = record(scan(proj, http)).matrix
+    assert note and note.startswith("written") and f"since {first_at}: 1 added" in note
     doc = json.loads((proj / "vulniproof" / "matrix.json").read_text(encoding="utf-8"))
     assert [p["package"] for p in doc["packages"]] == ["flask", "requests"]
+    assert doc["changes"]["since"] == first_at
+    assert doc["changes"]["items"][0] == {
+        "kind": "added", "package": "flask", "where": "requirements.txt", "before": "not declared", "after": ">=2.0"
+    }  # fmt: skip
 
 
 @pytest.mark.skipif(not HAS_GIT, reason="git not installed")
@@ -125,3 +132,63 @@ def test_the_content_hash_ignores_who_and_when() -> None:
     assert a.content_sha256 == b.content_sha256
     m.rows[0].installed[0].version = "9.9"
     assert matrix.document(m, project="p", generated=a.generated).content_sha256 != a.content_sha256
+
+
+def _doc(
+    m: matrix.Matrix, at: str = "2026-12-13 10:00 UTC", before: matrix.MatrixDoc | None = None
+) -> matrix.MatrixDoc:
+    gen = matrix.Generated(by="t", at=at, tool_version="t", main_branch="main", commit="abcdef1234")
+    return matrix.document(m, project="p", generated=gen, changes=matrix.changes(before, m))
+
+
+def test_the_first_matrix_has_nothing_to_compare_with() -> None:
+    doc = _doc(matrix.build(_venv_result()))
+    assert doc.changes == matrix.Changes(since=None)
+    assert "This is the first matrix of the project: nothing to compare with." in matrix.markdown(doc)
+
+
+def test_a_pin_change_and_an_outside_install_are_listed(tmp_path: Path) -> None:
+    """VP-104 / BR-11: change a pin, scan again: the change list names it, dated, next to the other changes."""
+    old = _doc(matrix.build(_venv_result()))
+    r = _venv_result()
+    r.components = [c for c in r.components if c.name != "filelock"]  # removed from the environment
+    del r._graph[".venv"]["filelock"]
+    r.components = [c.model_copy(update={"version": "2.2.0"}) if c.name == "numpy" else c for c in r.components]
+    # the pin and the environment both move
+    r.components.append(Component(name="six", version="1.17.0", location=".venv"))  # installed from outside
+    r._graph[".venv"]["numpy"]["version"] = "2.2.0"
+    r._graph[".venv"]["six"] = {"version": "1.17.0", "requires": []}
+    new = _doc(matrix.build(r), at="2026-12-14 09:00 UTC", before=old)
+    got = [(c.kind, c.package, c.where, c.before, c.after) for c in new.changes.items]  # type: ignore[union-attr]
+    assert got == [
+        ("removed", "filelock", ".venv", "3.16.1", "not installed"),
+        ("version changed", "numpy", ".venv", "2.1.3", "2.2.0"),
+        ("version changed", "numpy", "requirements.txt", "==2.1.3", "==2.2.0"),
+        ("newly on its own", "six", ".venv", "not installed", "1.17.0"),
+    ]
+    assert new.changes.since == "2026-12-13 10:00 UTC" and new.changes.since_commit == "abcdef1234"  # type: ignore[union-attr]
+    assert matrix.change_counts(new.changes) == "1 removed, 2 version changed, 1 newly on its own"  # type: ignore[arg-type]
+    md = matrix.markdown(new)
+    assert "Since the matrix of 2026-12-13 10:00 UTC (`abcdef1`): 1 removed, 2 version changed" in md
+    assert "| version changed | numpy | `requirements.txt` | ==2.1.3 | ==2.2.0 |" in md
+    assert md.index("## Changes since the last matrix") < md.index("## 1. Summary")
+    # kept in matrix.json, read back the same; the change list is not part of the content hash
+    matrix.write(str(tmp_path), new)
+    assert matrix.read(str(tmp_path)) == new
+    assert new.content_sha256 == matrix.content_hash(matrix.build(r))
+
+
+def test_flag_tie_and_group_changes_are_listed() -> None:
+    old = _doc(matrix.build(_venv_result()))
+    r = _venv_result()
+    r._graph[".venv"]["numpy"]["requires"] = ["filelock==3.16.1"]  # numpy now needs filelock exactly
+    moved = matrix.build(r)
+    got = {(c.kind, c.package) for c in matrix.changes(old, moved).items}
+    assert ("flag changed", "filelock") in got  # on its own -> pulled in
+    assert ("tie added", "numpy -> filelock") in got
+    assert ("group added", "tied-filelock") in got
+    r._graph[".venv"]["filelock"]["version"] = "3.17.0"
+    r.components = [c.model_copy(update={"version": "3.17.0"}) if c.name == "filelock" else c for c in r.components]
+    broken = _doc(matrix.build(r), before=_doc(moved))
+    kinds = [c.kind for c in broken.changes.items]  # type: ignore[union-attr]
+    assert "tie no longer holds" in kinds and "version changed" in kinds

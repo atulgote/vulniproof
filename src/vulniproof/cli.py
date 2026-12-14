@@ -508,7 +508,8 @@ def _matrix(
             dirty=g.dirty if g else None,
             main_branch=main,
         )
-        doc = dep_matrix.document(m, project=os.path.basename(scanned), generated=generated)
+        changes = dep_matrix.changes(before, m)
+        doc = dep_matrix.document(m, project=os.path.basename(scanned), generated=generated, changes=changes)
         try:
             changed = dep_matrix.write(folder, doc)
         except OSError as exc:
@@ -517,12 +518,32 @@ def _matrix(
         s = doc.summary
         own = sum(e.on_its_own for e in s.environments.values())
         counts = f"{len(m.rows)} packages, {own} on their own, {s.version_differs} pins differ, {s.groups} groups"
-        if changed:
-            note = f"written ({counts}): commit {store.FOLDER}/matrix.json and matrix.md on main, that is the approval"
-        else:
+        if not changed:
             note = f"unchanged ({counts})"
+        else:
+            since = (
+                "first matrix"
+                if changes.since is None
+                else f"since {changes.since}: {dep_matrix.change_counts(changes)}"
+            )
+            note = (
+                f"written ({counts}; {since}): commit {store.FOLDER}/matrix.json and matrix.md on main, "
+                "that is the approval"
+            )
+            _log_changes(changes)
     LOG.info("dependency matrix: %s", note)
     return note
+
+
+SHOWN_CHANGES = 20
+
+
+def _log_changes(changes: dep_matrix.Changes) -> None:
+    for c in changes.items[:SHOWN_CHANGES]:
+        span = " -> ".join(x for x in (c.before, c.after) if x)
+        LOG.info("      %s: %s in %s%s", c.kind, c.package, c.where, f" ({span})" if span else "")
+    if (more := len(changes.items) - SHOWN_CHANGES) > 0:
+        LOG.info("      ... and %d more: see %s/matrix.md", more, store.FOLDER)
 
 
 def _finish(run: store.Run | None, result: ScanResult, code: int) -> int:

@@ -15,7 +15,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   for packages only in requirement files); move-together groups (tight ties, `advise`'s also-move sets, the team
   rules in `matrix.toml`); a header with git user, branch, commit, date, version and content hash. Committing it
   on main is its approval. A feature branch never changes it; a scan with the same content does not rewrite it.
-  `run.json` records what the run did with it (`matrix`).
+  `run.json` records what the run did with it (`matrix`). When it is written again it lists what changed since the
+  matrix on file, with that matrix's date and commit: packages added or removed, versions and pins changed, newly
+  *on its own*, other flag changes, ties added or removed, ties that no longer hold, groups added, removed
+  or changed (`changes` in matrix.json, a section in matrix.md, on screen, in the run note).
 - `init` asks which requirement files belong to each virtual environment (or `--pair ENV=FILE[,FILE]`) and keeps
   the answer in `settings.toml` `[environments]`. The coming dependency matrix uses it to mark a package installed
   in an environment but in none of its files as *installed, not declared*. An environment not named is checked
