@@ -90,6 +90,7 @@ overwritten. `scan` and `advise` save a run; `check` and `sbom` do not.
 | `findings` | Each finding: id, aliases, package, version, severity, KEV, malicious, next fixed version, where |
 | `errors`, `reports` | What failed, and the files of this run |
 | `matrix` | What the run did with the dependency matrix: written, unchanged, or not written and why |
+| `branch_check` | Off the main branch: the branch against the matrix on main: verdict (compatible / with warnings / not compatible), the matrix compared with, reasons, warnings, the changes |
 
 A run from a working tree with uncommitted changes (`dirty: true`) is kept, but it is **not evidence of a fix**:
 commit first, then scan.
@@ -157,6 +158,12 @@ What it holds:
   (`changes`), on screen (the first 20) and in the run's `matrix` note. Only the last change list is kept in the
   file; earlier ones are in the git history of `matrix.json`. The first matrix says it has nothing to compare
   with.
+
+**Feature branches**: a branch never changes the matrix. Every run of the whole project off main compares the
+branch with the matrix as committed on main and records the result in the run (`branch_check`): *not
+compatible* with the reasons (a package moved outside a range another one needs), *compatible, with warnings*,
+or *compatible*. `--fail-incompatible` makes it the exit code, for a pre-commit hook or CI
+([guide](guide.md#a-feature-branch-against-the-matrix-on-main)).
 
 **Installs**: `vulniproof install` checks what it is about to install against the matrix on file (conflicting
 ties with both packages named, pins it moves away from, groups it splits; advice only, it never blocks) and, on

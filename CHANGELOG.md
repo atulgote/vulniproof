@@ -19,6 +19,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   matrix on file, with that matrix's date and commit: packages added or removed, versions and pins changed, newly
   *on its own*, other flag changes, ties added or removed, ties that no longer hold, groups added, removed
   or changed (`changes` in matrix.json, a section in matrix.md, on screen, in the run note).
+- A feature branch is checked against the dependency matrix on main: every `scan` / `advise` of the whole
+  project off main compares the branch with `vulniproof/matrix.json` as committed on main (`origin/<main>`,
+  else the local branch) and says *not compatible* (with each reason: a package moved outside a range another
+  one needs, a tie that no longer holds), *compatible, with warnings* or *compatible*. Saved in `run.json`
+  (`branch_check`), shown with `--no-store` too. `--fail-incompatible` exits 1 when not compatible, for
+  pre-commit and CI (recipes in the guide).
 - `install` checks the resolved set against the dependency matrix before installing, for the environment it
   installs into: what it adds and moves, and each conflict with advice: an installed package that needs a moved
   one inside a range the install leaves (both named, with the range), a requirement-file pin it moves away from,

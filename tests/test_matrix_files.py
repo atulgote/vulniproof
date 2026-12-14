@@ -46,7 +46,9 @@ def test_written_on_main_only_and_a_feature_branch_never_changes_it(http: HttpCl
     git(proj, "switch", "-q", "-c", "feature/flask")
     (proj / "requirements.txt").write_text(REQ + "flask>=2.0\n", encoding="utf-8")
     note = record(scan(proj, http)).matrix
-    assert note == "not written: branch feature/flask is not the main branch main (written on main only)"
+    assert note and note.startswith(
+        "not written: branch feature/flask is not the main branch main (written on main only); branch check: "
+    )  # the matrix is not committed on main in this test: "no matrix on main yet"
     assert (proj / "vulniproof" / "matrix.json").read_bytes() == saved
     # back on main with the change: written again
     git(proj, "switch", "-q", "main")

@@ -231,6 +231,28 @@ newly on its own, ties and groups), dated. Commit it on main: that is its approv
 changes it. Details:
 [project folder, step 2](project-folder.md#step-2-the-dependency-matrix-generated-on-main).
 
+### A feature branch against the matrix on main
+
+Every `scan` / `advise` of the whole project on a branch other than main compares the branch's dependencies
+with `vulniproof/matrix.json` **as committed on main** (from git: `origin/<main>` first, else your local main
+branch) and says:
+
+- **not compatible**, with each reason: the branch moves a package (installed, or its pin in a requirement
+  file) outside a range another package needs in the same place, or a tie that holds on main no longer holds;
+- **compatible, with warnings**: a move-together group the branch moves only part of, a package installed on
+  its own, a pin that differs from what is installed;
+- **compatible**.
+
+```text
+branch check against origin/main @ 3f2a9c1 (matrix of 2026-12-14 09:00 UTC): NOT COMPATIBLE
+      not compatible: `requirements.txt`: requests 2.19.0 needs urllib3 `<1.24,>=1.21.1`; the branch has urllib3 1.20
+```
+
+The check is saved in the branch's run (`run.json` `branch_check`: verdict, the matrix compared with, reasons,
+warnings, every change against main). It does not change the exit code, unless you add `--fail-incompatible`
+(exit 1 when not compatible): use that in a pre-commit hook or a CI job, so a branch is checked before work
+goes on. With no matrix on main yet, the run says so.
+
 ### Team rules: the matrix file you write
 
 Some packages only work at matching versions (`pydantic` with `pydantic-core`, `torch` with `torchvision`).
@@ -658,6 +680,14 @@ A CI checkout is thrown away after the job: use `--no-store` and keep the report
 The exit code is the gate: 0 passes, 1 is a policy failure, 2 means the result is not decided (treat it as a
 failure, and look at the errors in the report).
 
+On pull requests, add `--fail-incompatible` to check the branch against the dependency matrix on main. The job
+needs the main branch in its checkout (`git fetch origin <main>`, or `fetch-depth: 0` in GitHub Actions):
+
+```bash
+git fetch --no-tags origin main
+vulniproof scan --no-store --fail-incompatible --format json -o vulniproof.json
+```
+
 ## pre-commit
 
 ```yaml
@@ -673,6 +703,14 @@ repos:
 ```bash
 pre-commit install --hook-type pre-commit --hook-type pre-push
 pre-commit run vulniproof-scan --hook-stage manual     # run the folder scan now
+```
+
+To check every push of a feature branch against the dependency matrix on main, give the scan hook
+`--fail-incompatible` (it fails only when the branch is not compatible; on main nothing changes):
+
+```yaml
+      - id: vulniproof-scan
+        args: [--fail-incompatible]
 ```
 
 Both hooks use the network, and your policy decides whether they fail. The hooks do not save runs in

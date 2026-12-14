@@ -139,6 +139,12 @@ def build_parser() -> argparse.ArgumentParser:
             default=None,
             help=f"the project root that holds {store.FOLDER}/ (default: the git top level of the first PATH)",
         )
+        p.add_argument(
+            "--fail-incompatible",
+            action="store_true",
+            help="off the main branch: exit 1 when the branch is not compatible with the dependency matrix on main "
+            "(for a pre-commit hook or a CI job; default: the check is reported and recorded only)",
+        )
 
     scan = sub.add_parser(
         "scan",
@@ -466,8 +472,15 @@ def _command(
             if args.write_matrix:
                 _write(advise.draft_matrix(result, today), args.write_matrix)
                 LOG.info("      draft matrix written: %s (check it, then set finalized)", args.write_matrix)
+    branch: dep_matrix.BranchCheck | None = None
     if run is not None:
         run.matrix = _matrix(run, list(args.paths), result, cfg.environments, client, cfg.project.main_branch)
+        branch = run.branch_check
+    elif args.command in ("scan", "advise"):  # --no-store (a hook, a CI job): checked and shown, not saved
+        g = store.git_facts(scanned, cfg.project.main_branch)
+        if g is not None and not g.is_main and not result.errors and _whole(list(args.paths), scanned):
+            branch, said = _branch_check(scanned, result, cfg.environments, client, cfg.project.main_branch)
+            LOG.info("dependency matrix: %s", said)
     for fmt, path in reports:
         _write(RENDER[fmt](result), path)
     if run is not None:
@@ -478,8 +491,11 @@ def _command(
     for src in result.sources:
         if src.status == "failed":
             LOG.warning("source %s failed: %s", src.name, src.detail)
-    code = EXIT_ERROR if result.errors else EXIT_POLICY if pol.breaks else EXIT_OK
+    incompatible = bool(getattr(args, "fail_incompatible", False) and branch is not None and branch.reasons)
+    code = EXIT_ERROR if result.errors else EXIT_POLICY if pol.breaks or incompatible else EXIT_OK
     _summary(args.command, result, pol, code, run, [(f, p) for f, p in reports if p])
+    if incompatible:
+        LOG.info("exit 1: the branch is not compatible with the dependency matrix on main (--fail-incompatible)")
     return _finish(run, result, code)
 
 
@@ -492,14 +508,56 @@ def _matrix(
     g = run.git
     if result.errors:
         note = "not written: the run is not complete"
-    elif len(paths) != 1 or os.path.normcase(os.path.abspath(paths[0])) != os.path.normcase(os.path.abspath(scanned)):
+    elif not _whole(paths, scanned):
         note = "not written: the scan does not cover the whole project (scan its root)"
     elif g is not None and not g.is_main:
         note = f"not written: branch {g.branch} is not the main branch {g.main_branch} (written on main only)"
+        run.branch_check, said = _branch_check(scanned, result, pairs, http, main)
+        note += f"; {said}"
     else:
         note = _write_matrix(run.root, scanned, g, result, pairs, http, main)
     LOG.info("dependency matrix: %s", note)
     return note
+
+
+def _whole(paths: list[str], scanned: str) -> bool:
+    """The run covers the whole project: one path, its root."""
+    return len(paths) == 1 and os.path.normcase(os.path.abspath(paths[0])) == os.path.normcase(os.path.abspath(scanned))
+
+
+def _main_matrix(scanned: str, main: str) -> tuple[dep_matrix.MatrixDoc, str] | None:
+    """The matrix as committed on main: origin/<main> first (what the team shares), else the local branch."""
+    for ref in (f"origin/{main}", main):
+        got = store.git_show(scanned, ref, f"{store.FOLDER}/{dep_matrix.JSON_FILE}")
+        if got is None:
+            continue
+        commit, text = got
+        try:
+            doc = dep_matrix.MatrixDoc.model_validate_json(text)
+        except ValueError:
+            continue
+        return doc, f"{ref} @ {commit[:7]} (matrix of {doc.generated.at})"
+    return None
+
+
+def _branch_check(
+    scanned: str, result: ScanResult, pairs: dict[str, list[str]], http: HttpClient, main: str
+) -> tuple[dep_matrix.BranchCheck | None, str]:
+    """BR-16: the branch's dependencies against the matrix on main; shown, and recorded in run.json."""
+    found = _main_matrix(scanned, main)
+    if found is None:
+        return None, f"branch check: no matrix on {main} yet (a scan on {main} generates it)"
+    doc, against = found
+    with progress.waiting("branch check against the matrix on main"):
+        m = dep_matrix.build(result, pairs, dep_matrix.pypi_lookup(http), doc.moves)
+    check = dep_matrix.branch_check(doc, m, against)
+    LOG.info("branch check against %s: %s", against, check.verdict.upper())
+    for r in check.reasons:
+        LOG.info("      not compatible: %s", r)
+    for w in check.warnings:
+        LOG.info("      warning: %s", w)
+    LOG.info("      the branch changes %d thing(s) against main (run.json branch_check)", len(check.changes))
+    return check, f"branch check: {check.verdict} ({len(check.reasons)} reason(s), {len(check.warnings)} warning(s))"
 
 
 def _write_matrix(

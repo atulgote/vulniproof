@@ -973,3 +973,92 @@ def install_check(doc: Matrix, environment: str | None, resolved: dict[str, str]
             ))  # fmt: skip
     conflicts.sort(key=lambda c: (("tie", "pin", "group").index(c.kind), c.package, c.other))
     return InstallCheck(environment=environment, changes=changes, conflicts=conflicts)
+
+
+# ---------------------------------------------------------------- a feature branch against main (BR-16, VP-106)
+
+Verdict = Literal["compatible", "compatible, with warnings", "not compatible"]
+
+
+class BranchCheck(BaseModel):
+    """A branch's dependencies against the matrix committed on main. Recorded in the branch's run (run.json)."""
+
+    verdict: Verdict
+    against: str = Field(description="the matrix compared with: git ref, its commit, and the matrix's date")
+    reasons: list[str] = Field(default_factory=list, description="why not compatible: a tie the branch breaks")
+    warnings: list[str] = Field(default_factory=list, description="worth a look, not a conflict")
+    changes: list[Change] = Field(default_factory=list, description="what the branch changes against main")
+
+
+def _pin(spec: str) -> str | None:
+    """'==2.0' -> '2.0'; anything else (a range, several declarations) -> None."""
+    return spec[2:] if spec.startswith("==") and "," not in spec else None
+
+
+def branch_check(main: MatrixDoc, branch: Matrix, against: str) -> BranchCheck:
+    """Not compatible: the branch moves a package (installed, or its pin) outside a range another package needs
+    in the same place on main, or a tie that holds on main does not hold on the branch. Warnings: a group split,
+    a package installed on its own, a pin that differs from what is installed."""
+    items = changes(main, branch).items
+    envs = {i.environment for m in (main, branch) for r in m.rows for i in r.installed}
+    moved: dict[str, dict[str, str]] = {}
+    for c in items:
+        if c.kind not in ("added", "version changed"):
+            continue
+        version = c.after if c.where in envs else _pin(c.after)
+        if version:
+            moved.setdefault(c.where, {})[c.package] = version
+    for env in envs:  # a pin changed in a file of the environment: the environment gets it at the next install
+        files = main.pairs.get(env) or branch.pairs.get(env)
+        for place, pkgs in list(moved.items()):
+            if place not in envs and (files is None or place in files):
+                for name, version in pkgs.items():
+                    moved.setdefault(env, {}).setdefault(name, version)
+    reasons: dict[tuple[str, str, str], str] = {}
+    for t in main.ties:
+        m = moved.get(t.where, {})
+        if t.requires in m and t.package not in m and _inside(m[t.requires], t.limit) is False:
+            reasons[(t.where, t.package, t.requires)] = (
+                f"`{t.where}`: the branch moves {t.requires} to {m[t.requires]}, outside `{t.limit}` that "
+                f"{t.package} {t.version} needs (matrix on main)"
+            )
+    have = {(i.environment, r.package): i.version for r in branch.rows for i in r.installed}
+    have.update({(d.file, r.package): d.version for r in branch.rows for d in r.declared if d.pinned and d.version})
+    broken = {(t.where, t.package, t.requires): t for t in branch.ties if t.holds is False}
+    for c in items:
+        if c.kind == "tie no longer holds":
+            pkg, _, req = c.package.partition(" -> ")
+            bt = broken.get((c.where, pkg, req))
+            who = f"{pkg} {bt.version}" if bt else pkg
+            got = have.get((c.where, req))
+            reasons.setdefault(
+                (c.where, pkg, req),
+                f"`{c.where}`: {who} needs {req} {c.after}; the branch has {req} {got or '(version not known)'}",
+            )
+    warnings: list[str] = []
+    for g in main.groups:
+        for place in g.places or sorted(moved):
+            m = moved.get(place, {})
+            here = {r.package for r in branch.rows for i in r.installed if i.environment == place} | {
+                r.package for r in branch.rows for d in r.declared if d.file == place
+            }
+            moving = [p for p in g.packages if p in m]
+            staying = [p for p in g.packages if p in here and p not in m]
+            if moving and staying:
+                warnings.append(
+                    f"`{place}`: group {g.name} moves together; the branch moves {', '.join(moving)} but not "
+                    f"{', '.join(staying)}"
+                )
+    for c in items:
+        if c.kind == "newly on its own":
+            warnings.append(f"`{c.where}`: {c.package} {c.after} is installed on its own (in no requirement file)")
+    old_differs = {r.package for r in main.rows if r.version_differs}
+    warnings += [
+        f"{r.package}: a pin differs from what is installed (reinstall the environment, or fix the pin)"
+        for r in branch.rows
+        if r.version_differs and r.package not in old_differs
+    ]
+    verdict: Verdict = "not compatible" if reasons else "compatible, with warnings" if warnings else "compatible"
+    return BranchCheck(
+        verdict=verdict, against=against, reasons=sorted(reasons.values()), warnings=warnings, changes=items
+    )

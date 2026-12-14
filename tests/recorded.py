@@ -154,5 +154,9 @@ if __name__ == "__main__":
         small.mkdir()
         (small / "requirements.txt").write_text("requests==2.19.0\n", encoding="utf-8")
         main(["scan", str(small), "--format", "json", "--output", str(DATA.parent / "last.json")], http=http)
+        branch = Path(tmp) / "branch"  # test_branch_check.py: a branch pins urllib3 below what requests 2.19.0 needs
+        branch.mkdir()
+        (branch / "requirements.txt").write_text("requests==2.19.0\nurllib3==1.20\n", encoding="utf-8")
+        main(["scan", str(branch), "--format", "json", "--output", str(DATA.parent / "last.json")], http=http)
     (DATA.parent / "last.json").unlink()
     print(f"recorded {len(list(DATA.glob('*.json')))} responses")

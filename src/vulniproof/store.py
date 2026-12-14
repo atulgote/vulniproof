@@ -21,6 +21,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from vulniproof import __version__
+from vulniproof.matrix import BranchCheck
 from vulniproof.model import ScanResult, Severity
 from vulniproof.targets import venv
 
@@ -70,6 +71,15 @@ def _git(cwd: str, *args: str) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return out.stdout.strip() if out.returncode == 0 else None
+
+
+def git_show(root: str, ref: str, path: str) -> tuple[str, str] | None:
+    """(commit, text) of `path` at `ref`; None: no such ref or file."""
+    commit = _git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    if not commit:
+        return None
+    text = _git(root, "show", f"{commit}:{path}")
+    return (commit, text) if text is not None else None
 
 
 def git_user(root: str) -> str | None:
@@ -173,6 +183,9 @@ class RunRecord(BaseModel):
     reports: list[str] = Field(default_factory=list, description="files of this run, in its folder")
     matrix: str | None = Field(
         None, description="what this run did with vulniproof/matrix.json: written, unchanged, or not written and why"
+    )
+    branch_check: BranchCheck | None = Field(
+        None, description="off the main branch: this branch's dependencies against the matrix on main (BR-16)"
     )
 
 
@@ -355,6 +368,7 @@ class Run:
     created: list[str] = field(default_factory=list)
     scanned: str = ""  # the scanned project's root (git top level); differs from root only with --store DIR
     matrix: str | None = None  # what the run did with the dependency matrix (run.json)
+    branch_check: BranchCheck | None = None  # off main: the branch against the matrix on main
 
     @property
     def name(self) -> str:
@@ -395,6 +409,7 @@ class Run:
             errors=result.errors,
             reports=sorted([*(n for n in os.listdir(self.path) if n != "run.json"), "run.json"]),
             matrix=self.matrix,
+            branch_check=self.branch_check,
         )
         path = self.file("run.json")
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
