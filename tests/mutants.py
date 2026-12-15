@@ -218,6 +218,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "a dry run STOP does not say what clashes"),
     ('advise.py', '"--no-input", "--python-version", w.python', '"--no-input", "--quiet", "--python-version", w.python',
      "advise's proof 'no' does not say what clashes"),
+    ('pipargs.py', 'lines = _clashing(lines) or lines', 'lines = list(lines)', "the real clash lost among 100 causes"),
 ]  # fmt: skip
 
 

@@ -35,6 +35,19 @@ def test_a_long_list_of_causes_is_cut_and_counted_and_a_cause_is_named_once() ->
     assert said.count("app0 ") == 1 and said.endswith("app5 1 depends on lib<5 | and 3 more")
 
 
+def test_of_many_causes_only_those_that_contradict_a_pin_are_named() -> None:
+    """CIP, 2026-12-15: 128 causes for one clash."""
+    fine = "".join(f"    app{n} 1 depends on aiohttp<4 and >=3.{n}\n" for n in range(10))
+    extra = '    fsspec[http] 2026.6.0 depends on aiohttp!=4.0.0a0; extra == "http"\n'
+    out = (
+        f"The conflict is caused by:\n    The user requested aiohttp==3.14.3\n    The user requested yarl==1.0\n{fine}"
+        f"{extra}    instructor 1.18.0 depends on aiohttp<4.0.0 and >=3.14.5\n    app 1 depends on not a name\n"
+    )
+    assert pipargs.conflict(out) == (
+        "conflict: the set asks for aiohttp==3.14.3 | instructor 1.18.0 depends on aiohttp<4.0.0 and >=3.14.5"
+    )
+
+
 def test_progress_lines_are_not_reasons() -> None:
     kept = pipargs.without_progress(REAL)
     assert not [ln for ln in kept if "Collecting" in ln or "Using cached" in ln or ln.startswith("INFO")]

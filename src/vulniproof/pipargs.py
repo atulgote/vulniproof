@@ -9,6 +9,8 @@ from collections.abc import Sequence
 
 from packaging.requirements import InvalidRequirement, Requirement
 
+from vulniproof.names import normalize
+
 # pip install options that take a value: the value is not a requirement.
 VALUE_OPTS = {
     "-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target", "--platform",
@@ -50,6 +52,31 @@ _PROGRESS = re.compile(r"^\s*(Collecting|Using cached|Downloading|Obtaining|Prep
 MAX_CAUSES = 6
 
 
+def _clashing(lines: list[str]) -> list[str]:
+    """Of pip's causes, the pins a requirement does not accept and those requirements: pip lists every requirement
+    on the packages it was looking at (128 for one clash on a large environment)."""
+    pins: dict[str, tuple[str, str]] = {}
+    needs: list[tuple[str, Requirement]] = []
+    for ln in lines:
+        who, _, what = ln.partition(" depends on ")
+        asked = what or who.removeprefix("The user requested ")
+        spec, semi, marker = asked.partition(";")  # pip joins a range with " and "
+        try:
+            req = Requirement(spec.replace(" and ", ",") + semi + marker)
+        except InvalidRequirement:
+            continue
+        if what:
+            needs.append((ln, req))
+        elif len(req.specifier) == 1 and (one := next(iter(req.specifier))).operator == "==" and "*" not in one.version:
+            pins[normalize(req.name)] = (ln, one.version)
+    out: list[str] = []
+    for ln, req in needs:
+        pin = pins.get(normalize(req.name))
+        if pin and not req.specifier.contains(pin[1], prereleases=True):
+            out += [x for x in (pin[0], ln) if x not in out]
+    return out
+
+
 def conflict(out: str) -> str:
     """Which requirements clash, from pip's "The conflict is caused by:" lines; "" when it names none. pip prints
     them as information, so never with --quiet: its error line alone names only lines of a temporary file."""
@@ -57,6 +84,7 @@ def conflict(out: str) -> str:
     if not m:
         return ""
     lines = list(dict.fromkeys(ln.strip() for ln in m.group(1).splitlines() if ln.strip()))
+    lines = _clashing(lines) or lines
     said = [ln.replace("The user requested", "the set asks for", 1) for ln in lines]
     more = f" | and {len(said) - MAX_CAUSES} more" if len(said) > MAX_CAUSES else ""
     return "conflict: " + " | ".join(ln[:200] for ln in said[:MAX_CAUSES]) + more
