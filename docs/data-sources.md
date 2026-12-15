@@ -55,7 +55,7 @@ With `--nvd`, `nvd = true` or the user's own `NVD_API_KEY`, vulniproof asks the
 
 CycloneDX output also links to `nvd.nist.gov` pages for CVE ids; that is only a link.
 
-## Not used in 0.1.0
+## Not used in 0.2.0
 
 - **endoflife.date for frameworks found on their own.** Only Python, and the products the owner names in the
   matrix file's `[resources]` (`advise`), are asked.

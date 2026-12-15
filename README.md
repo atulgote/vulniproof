@@ -21,12 +21,13 @@ Every run is saved in the project, in `vulniproof/runs/` (readable report, full 
 branch and commit, a detailed log), so each project keeps its own history and the evidence of a fix travels
 with the code: [the project folder](https://github.com/atulgote/vulniproof/blob/main/docs/project-folder.md).
 
-> **Status:** `0.1.0` is the first full release: scanning, the policy gate, SBOM output, the install guard,
-> recommended versions (`advise`), the dependency context and fix order, the AI checks A1 and A3-A6, the
-> project folder `vulniproof/` with `init`, and progress on screen. What changed: the
-> [changelog](https://github.com/atulgote/vulniproof/blob/main/CHANGELOG.md).
+> **Status:** `0.2.0` adds the generated dependency matrix, the vulnerability register and fix records
+> (plan, dry run, apply, verify, restore) to what 0.1.0 brought: scanning, the policy gate, SBOM output, the
+> install guard, recommended versions (`advise`), the AI checks A1 and A3-A6, the project folder
+> `vulniproof/` with `init`, and progress on screen. Upgrade a team together: 0.1.0 does not read the settings
+> 0.2.0 writes. What changed: the [changelog](https://github.com/atulgote/vulniproof/blob/main/CHANGELOG.md).
 
-## What 0.1.0 does
+## What 0.2.0 does
 
 - **Scan** a virtual environment, `requirements*.txt`, `pyproject.toml` (dependencies, extras, build
   requirements) and pip / uv lock files against [OSV](https://osv.dev), with
@@ -55,8 +56,19 @@ with the code: [the project folder](https://github.com/atulgote/vulniproof/blob/
   Face models loaded without a pinned commit (A4); `pip install` lines in notebooks (A5); `.env` files and
   services started open (A6: key names only, a value never appears in a report).
 
-Later versions add an offline database, VEX, ML stack compatibility profiles, container images, and a
-safe fix pipeline (plan, dry run, apply, verify, restore) with a before / after receipt per fix.
+- **Dependency matrix:** every scan on the main branch writes `vulniproof/matrix.json` and `matrix.md`: each
+  package per environment and requirement file, who needs it, every tie between packages and whether it holds,
+  the packages that must move together, and for each vulnerable package what its fix moves. A feature branch is
+  checked against it; `vulniproof install` warns when an install would break a tie.
+- **Vulnerability register:** `vulniproof/register.json` and `register.md` list every vulnerability ever found
+  on main as *open*, *being fixed*, *accepted risk* or *fixed*, with the runs that prove each change.
+- **Fix records:** `vulniproof fix plan` groups the open vulnerabilities into fix records (KEV first);
+  `fix start` makes the branch; `fix dry-run` proves the new set with pip without downloading (a test
+  environment only when you ask, within a download limit, 200 MB by default); `fix apply` changes the pins and
+  commits with a rollback plan; after the merge `fix verify` scans main and says KEEP or ROLLBACK recommended;
+  `fix restore` makes a revert branch. vulniproof never pushes or merges: you do.
+
+Later versions add an offline database, VEX, ML stack compatibility profiles and container images.
 
 ## Principles
 
@@ -195,7 +207,7 @@ file_checks = true               # false (or --no-ai) turns A3-A6 off
 ```yaml
 # .pre-commit-config.yaml
 - repo: https://github.com/atulgote/vulniproof
-  rev: v0.1.0
+  rev: v0.2.0
   hooks:
     - id: vulniproof        # on commit: the requirement, pyproject.toml and lock files you changed
     - id: vulniproof-scan   # on push (or `pre-commit run vulniproof-scan --hook-stage manual`): the whole folder

@@ -1,6 +1,6 @@
 # vulniproof user guide
 
-This guide covers version 0.1.0. It is arranged by where you are: no project yet, a new project, adding a
+This guide covers version 0.2.0. It is arranged by where you are: no project yet, a new project, adding a
 library, or an older project that has never been checked. The [command reference](#commands),
 [settings](#settings), [CI](#ci) and [pre-commit](#pre-commit) recipes follow.
 
@@ -408,8 +408,9 @@ finalized**: check it, then set `finalized` and `review_by`. It never overwrites
 | 2 | Error: something could not be read or looked up, so nothing was decided |
 | 3 | `install` only: a package is reported malicious, so nothing was installed |
 
-The **fix receipt** (a before / after record per fix, with a way back) comes with the fix pipeline in a later
-version. In 0.1.0 the record is `vulniproof/decisions.json`, and every run is kept in `vulniproof/runs/`.
+The **fix receipt** (a before / after record per fix, with a way back) is the fix record's folder
+`vulniproof/fixes/VR-###/`: the dry run, `apply.json` with `rollback.md`, and after the merge `verify.md` (see
+[fix](#fix)). Accepted risks stay in `vulniproof/decisions.json`; every run is kept in `vulniproof/runs/`.
 
 ## Commands
 
@@ -692,7 +693,7 @@ workflow, this repository is also a GitHub Action. It runs exactly the command a
 own and exits with the command's exit code, so you never need it.
 
 ```yaml
-      - uses: atulgote/vulniproof@<full commit hash>  # v0.1.0
+      - uses: atulgote/vulniproof@<full commit hash>  # v0.2.0
         id: scan
         with:
           fail-on: deadline
@@ -746,7 +747,7 @@ vulniproof scan --no-store --fail-incompatible --format json -o vulniproof.json
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/atulgote/vulniproof
-    rev: v0.1.0
+    rev: v0.2.0
     hooks:
       - id: vulniproof        # on commit: the requirement, pyproject.toml and lock files you changed
       - id: vulniproof-scan   # on push: the whole folder, with the A3-A6 file checks
@@ -777,7 +778,7 @@ Both hooks use the network, and your policy decides whether they fail. The hooks
 - **Never sent**: file contents, code, model files, `.env` values, paths, user names or e-mail addresses.
   A3-A6 run on your machine.
 - **Proxies**: `HTTPS_PROXY` is used. Requests carry `User-Agent: vulniproof/<version>`.
-- **Offline**: 0.1.0 has no offline advisory database (planned). Without the network `scan` and `check` exit
+- **Offline**: 0.2.0 has no offline advisory database (planned). Without the network `scan` and `check` exit
   2 and say nothing was decided; they never report "no findings". `sbom` works offline. `--no-enrich` and
   `--no-ai` cut the network use to OSV alone.
 
