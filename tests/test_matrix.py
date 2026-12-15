@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from vulniproof.model import Advice, AlsoMove, Component, MatrixGroup, MatrixInf
 from vulniproof.scan import collect
 
 
-def scan(targets: dict[str, str], comps: list[Component], unchecked: list[Unchecked] = ()) -> ScanResult:
+def scan(targets: dict[str, str], comps: list[Component], unchecked: Sequence[Unchecked] = ()) -> ScanResult:
     r = ScanResult(tool_version="t", generated_at="t", root=".")
     r.targets = [TargetInfo(kind=kind, path=path) for path, kind in targets.items()]
     r.components = list(comps)

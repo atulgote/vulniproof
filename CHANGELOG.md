@@ -57,8 +57,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
   needs a GO on the same commit: it rewrites `name==old` to `name==new` in the record's requirement files (a
   package the file does not declare gets a pin line; any other form stops it before a change), moves an
   environment only with `--install` (its `pip freeze` is kept outside the project first, the restore point),
-  writes `apply.json` (schema `vulniproof-fix-apply/v1`) and makes the final commit on the fix branch. It never
-  pushes or merges.
+  writes `apply.json` (schema `vulniproof-fix-apply/v1`) and `rollback.md` (the commit the fix started from, the
+  pins before and after, the restore points, how to undo it) and makes the final commit on the fix branch. It
+  never pushes or merges.
+- `vulniproof fix verify VR-###` and `vulniproof fix restore VR-###`: on main after the fix is merged, `verify`
+  checks that the fix commit is in main's history, runs a full scan (the register marks the ids *fixed*) and says
+  **KEEP** (the record's ids are gone from the packages it moved, no new id there) or **ROLLBACK recommended**,
+  naming each id; an id left only in an environment the fix did not move, and new ids in other packages, are
+  named but not counted. Written as `verify.json` (schema `vulniproof-fix-verify/v1`) + `verify.md`; nothing is
+  committed. `restore` creates `revert/vuln-VR-###` with a `git revert` of the fix's merge commit (or of the fix
+  commit after a fast-forward, rebase or squash), keeps the record folder as evidence, writes `restore.json`
+  (schema `vulniproof-fix-restore/v1`) and commits; a revert that does not apply cleanly changes nothing.
+  `--install` also puts a moved environment back from its restore point. No git tags; never pushes or merges.
 
 ### Fixed
 
@@ -67,9 +77,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
   vulnerable one exactly moves with it (VerifyVision-Pro, 0.1.0 install test 2026-12-15: torch 2.0.1 -> 2.13.0 now
   names torchvision 0.15.2 -> 0.28.0, and pip proves the set; before, the proof failed with only a temporary file's
   line number as the reason). The search for such a version reads up to 80 releases, stopping at the first that fits.
+- `advise` on screen: the pip proof line says how many recommended versions install with the rest and names each
+  one that does not (it was `proof by pip: no, yes`).
+- `docs/guide.md` is stored with LF line endings again, like every other text file.
 
 ### Changed
 
+- **Upgrade the whole team together.** 0.2.0 reads a 0.1.0 `settings.toml`, but 0.1.0 refuses one that 0.2.0
+  wrote with an `[environments]` section (the requirement files of each environment, for the matrix). The new
+  files (`matrix.json`, `register.json`, `fixes/plan.json`, `fix.json`, `dry-run.json`, `apply.json`,
+  `verify.json`, `restore.json`) are public formats from this version: their schemas ship in the package
+  (`vulniproof/schemas/*-v1.schema.json`); fields are only ever added, a change that is not an addition gets `/v2`.
 - `test_command` in `settings.toml` is run by vulniproof only when asked, in `fix dry-run --run-tests` (it was
   recorded only).
 - A feature branch is checked against the dependency matrix on main: every `scan` / `advise` of the whole

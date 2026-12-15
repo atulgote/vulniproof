@@ -100,8 +100,8 @@ class RecordingTransport:
                 _save(key(method, url, body), doc)
             elif url.startswith("https://pypi.org/pypi/") and url.count("/") == 6:  # one version: its requires
                 info = doc.get("info") or {}
-                keep = {k: info.get(k) for k in ("name", "version", "requires_dist")}
-                _save(key(method, url, body), {"info": keep})
+                kept = {k: info.get(k) for k in ("name", "version", "requires_dist")}
+                _save(key(method, url, body), {"info": kept})
             elif url.startswith("https://pypi.org/pypi/"):
                 from vulniproof.sources.pypi import trim
 

@@ -141,7 +141,8 @@ class Pip:
     """Stands in for pip and the test command: writes the report the test asks for, records every command."""
 
     def __init__(self, install: list[dict[str, Any]], fail: str = "") -> None:
-        self.install, self.fail, self.calls = install, fail, []  # type: list[list[str]]
+        self.install, self.fail = install, fail
+        self.calls: list[list[str]] = []
 
     def __call__(self, cmd: list[str], cwd: str | None, env: dict[str, str] | None, timeout: int) -> tuple[int, str]:
         self.calls.append(cmd)

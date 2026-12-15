@@ -10,7 +10,20 @@ import re
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__, advise, compat, deps, fix, fixrun, horizon, install, progress, register, store
+from vulniproof import (
+    __version__,
+    advise,
+    compat,
+    deps,
+    fix,
+    fixrun,
+    fixverify,
+    horizon,
+    install,
+    progress,
+    register,
+    store,
+)
 from vulniproof import decisions as records
 from vulniproof import matrix as dep_matrix
 from vulniproof import policy as policy_engine
@@ -263,6 +276,26 @@ def build_parser() -> argparse.ArgumentParser:
     fx_apply.add_argument("vr", metavar="VR-###")
     fx_apply.add_argument("--install", action="store_true", help="also install the checked set into the environment")
     fx_apply.add_argument("--env-dir", metavar="DIR", help="where restore points go (outside the project)")
+    fx_verify = fx_sub.add_parser(
+        "verify",
+        help="on main after the merge: scan and say KEEP or ROLLBACK recommended (commits nothing)",
+        description="On the main branch, after the fix's pull request is merged: checks that the fix commit is in "
+        "main's history, runs a normal full scan (it also updates the matrix and the register) and says KEEP when "
+        "the record's ids are gone and no new id appeared in the packages it moved, else ROLLBACK recommended, "
+        "naming each id. Writes vulniproof/fixes/VR-###/verify.json + .md; commits nothing.",
+    )
+    fx_verify.add_argument("vr", metavar="VR-###")
+    fx_restore = fx_sub.add_parser(
+        "restore",
+        help="on main: a revert branch that undoes the fix, for you to push and merge (never pushes)",
+        description="On the main branch: creates revert/vuln-VR-### with a git revert of the fix (its merge commit, "
+        "or the fix commit), keeps vulniproof/fixes/VR-###/ as evidence, writes restore.json and commits. Push the "
+        "branch and merge it as any pull request. --install also puts each environment the fix moved back from its "
+        "restore point. No git tags are created.",
+    )
+    fx_restore.add_argument("vr", metavar="VR-###")
+    fx_restore.add_argument("--install", action="store_true", help="also put moved environments back")
+    fx_restore.add_argument("--env-dir", metavar="DIR", help="where the restore points are (as given to apply)")
     ini = sub.add_parser(
         "init",
         help=f"set up the project folder {store.FOLDER}/: asks for the main branch, Python, platform, test command "
@@ -705,7 +738,8 @@ def _write_matrix(
 
 
 def _fix(args: argparse.Namespace, http: HttpClient | None = None) -> int:
-    """BR-42 (AD-29, D6): fix plan / start / dry-run / apply. Never pushes or merges; only apply commits."""
+    """BR-42 (AD-29, D6): fix plan / start / dry-run / apply / verify / restore. Never pushes or merges; only apply
+    and restore commit."""
     root = store.project_root(["."])
     try:
         cfg, _ = load_config(".", root)
@@ -717,6 +751,8 @@ def _fix(args: argparse.Namespace, http: HttpClient | None = None) -> int:
     by = store.git_user(root) or "unknown"
     if args.fix_command in ("dry-run", "apply"):
         return _fix_run(args, root, cfg, by, http)
+    if args.fix_command in ("verify", "restore"):
+        return _fix_after(args, root, main_branch, by, http)
     if args.fix_command == "start":
         try:
             branch, where = fix.start(root, args.vr, main_branch, by)
@@ -804,6 +840,43 @@ def _fix_run(args: argparse.Namespace, root: str, cfg: Config, by: str, http: Ht
     if d.verdict == "GO":
         print(f"Next: 'vulniproof fix apply {args.vr}' on this commit (add --install to move the environment too).")
     return EXIT_OK if d.verdict == "GO" else EXIT_POLICY
+
+
+def _fix_after(args: argparse.Namespace, root: str, main_branch: str, by: str, http: HttpClient | None) -> int:
+    """VP-111: verify (scan on main, KEEP / ROLLBACK) and restore (a revert branch). Never pushes or merges."""
+    where = f"{store.FOLDER}/{fix.FOLDER}/{args.vr}"
+    try:
+        if args.fix_command == "verify":
+            v = fixverify.verify(root, args.vr, main_branch, by=by, tool_version=__version__,
+                                 scan=lambda: main(["scan", "."], http))  # fmt: skip
+        else:
+            r, commit = fixverify.restore(root, args.vr, main_branch, by=by, tool_version=__version__,
+                                          install=args.install, env_dir=args.env_dir)  # fmt: skip
+    except fix.FixError as exc:
+        print(f"vulniproof fix {args.fix_command}: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    if args.fix_command == "restore":
+        for f in r.files:
+            print(f"put back: {f}")
+        for e in r.environments:
+            print(f"environment put back: {e}")
+        for x in r.not_restored:
+            print(f"not put back: {x}")
+        print(f"{args.vr}: reverted on the new branch {r.branch} ({commit[:7]}; {where}/{fixverify.RESTORE_JSON}). "
+              "Push it and open the pull request yourself: vulniproof never pushes or merges.")  # fmt: skip
+        return EXIT_OK
+    print(f"{args.vr}: closed {len(v.closed)} of {len(v.closed) + len(v.still_open)} id(s)")
+    for x in v.reasons:
+        print(f"  {x}")
+    for x in v.left_in_environments:
+        print(f"  left in an environment the fix did not move (not counted): {x}")
+    if v.new_elsewhere:
+        print(f"  new in other packages (not counted): {len(v.new_elsewhere)}")
+    word = "KEEP" if v.verdict == "KEEP" else "ROLLBACK recommended"
+    print(f"{args.vr}: verify {word} ({where}/{fixverify.VERIFY_MD}; nothing committed)")
+    if v.verdict != "KEEP":
+        print(f"Next: read each id; to roll back 'vulniproof fix restore {args.vr}' on {main_branch}.")
+    return EXIT_OK if v.verdict == "KEEP" else EXIT_POLICY
 
 
 def _matrix_after_install(root: str, cfg: Config, http: HttpClient) -> str:

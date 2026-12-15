@@ -19,7 +19,8 @@ bound to the commit. The project and its environments are never changed by a dry
 
 `vulniproof fix apply VR-###`: only after GO for the same commit. Requirement-file pins are rewritten (`name==old`
 -> `name==new`; a package the file does not declare gets a pin line); an environment moves only with `--install`
-(its `pip freeze` is kept outside the project first, the restore point); then the final commit on the fix branch.
+(its `pip freeze` is kept outside the project first, the restore point); `rollback.md` names the commit the fix
+started from, the pins before and after and how to undo it (VP-111); then the final commit on the fix branch.
 Never pushes or merges (D6).
 """
 
@@ -743,9 +744,13 @@ def apply(
                 f"{os.path.join(home, vr, point)}; the requirement files are changed but nothing is committed"
             )
         out.environments.append(p.place)
-    # 4. the record and the final commit
+    # 4. the record, the rollback plan and the final commit
+    from vulniproof import fixverify  # here: fixverify imports this module
+
     with open(os.path.join(folder, APPLY_JSON), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(out.model_dump_json(by_alias=True, indent=1) + "\n")
+    with open(os.path.join(folder, fixverify.ROLLBACK_MD), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(fixverify.rollback_text(vr, rec, out))
     rel_folder = f"vulniproof/{fix.FOLDER}/{vr}"
     added = fix._run_git(root, "add", "--", *out.files, rel_folder)
     if added.returncode != 0:

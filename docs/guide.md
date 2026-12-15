@@ -504,11 +504,21 @@ vulniproof fix start VR-001     # on main, clean tree, plan committed: branch fi
 vulniproof fix dry-run VR-001   # on the fix branch: pip resolves the fixed set, re-check, download size: GO / STOP
 vulniproof fix dry-run VR-001 --build-env   # also a candidate environment (outside the project) + pip check
 vulniproof fix dry-run VR-001 --run-tests   # also the project's test_command in that environment
-vulniproof fix apply VR-001     # after GO on this commit: new pins + the final commit on the fix branch
+vulniproof fix apply VR-001     # after GO on this commit: new pins + rollback.md + the final commit on the branch
+vulniproof fix verify VR-001    # on main after the merge: a full scan, KEEP or ROLLBACK recommended (commits nothing)
+vulniproof fix restore VR-001   # on main: branch revert/vuln-VR-001 with a git revert of the fix, for you to merge
 ```
 
 One fix record per set of packages that must move together; KEV first, then severity. `start` commits nothing
 and vulniproof never pushes or merges. While a fix branch exists, the register shows its ids as *being fixed*.
+
+**After the merge.** `fix verify` checks that the fix is in main's history, runs a normal scan (which also marks
+the ids *fixed* in the register) and says **KEEP** when the record's ids are gone and no new id appeared in the
+packages it moved, else **ROLLBACK recommended**, naming each id. `fix restore` undoes the fix on a new branch
+(`git revert` of its merge commit, or of the fix commit), keeps `vulniproof/fixes/VR-001/` as evidence and
+commits; `--install` also puts back an environment that `apply --install` moved, from its restore point. Every
+fix carries `rollback.md` (written by `apply`, so it is in the pull request): the commit it started from, the pins
+before and after and how to undo it. vulniproof creates no git tags.
 
 **Download limit.** A candidate environment can be large (torch: several GB). vulniproof builds one only when
 you ask, and only if the downloads PyPI lists add up to no more than `download_limit_mb` in `settings.toml`
@@ -528,7 +538,7 @@ A size PyPI does not list counts as over the limit.
 has only as source would need its own setup code run to be checked, which vulniproof never does. Such a package
 is left out with a warning; if another package needs it, the dry run says STOP and names it. The Python used is
 `python` in `settings.toml`, else the environment's own, else the one vulniproof runs on: set it when the project
-runs on another Python (`python = "3.10"`), or packages built for that Python only look missing.
+runs on another Python (`python = "3.10"`), or packages built for that Python only look missing.
 Details: [project folder, step 3](project-folder.md#step-3-fix-on-a-feature-branch-the-after).
 
 ### sbom

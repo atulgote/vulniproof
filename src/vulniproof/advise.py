@@ -1069,9 +1069,13 @@ def run(result: ScanResult, http: HttpClient, opts: Options, runner: Runner | No
             if opts.resolve and any(a.status == "RECOMMENDED" for a in items):
                 with progress.waiting(f"pip: checking that the set of {w.location} installs together"):
                     prove(w, items, facts, runner)
+                rec = [a for a in items if a.status == "RECOMMENDED"]
+                other = [f"{a.package} ({a.proof})" for a in rec if a.proof != "yes"]
                 LOG.info(
-                    "        proof by pip: %s", ", ".join(sorted({a.proof for a in items if a.status == "RECOMMENDED"}))
-                )
+                    "        proof by pip: %d of %d recommended version(s) install with the rest%s",
+                    len(rec) - len(other), len(rec),
+                    f"; not proved: {', '.join(other)} (the reason is in the report)" if other else "",
+                )  # fmt: skip
             result.advice += items
             with progress.waiting(f"Python upgrade readiness for {w.location}"):
                 pr = python_readiness(w, facts, opts.today)

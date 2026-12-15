@@ -68,7 +68,8 @@ vulniproof/
   fixes/plan.json  the fix records VR-### of the open vulnerabilities, in order (`vulniproof fix plan`, on main)
   fixes/plan.md    the same, readable
   fixes/VR-001/    one fix: fix.json (the record) + dependencies.md, written by `vulniproof fix start` on its branch;
-                   dry-run.json / .md / .log (`fix dry-run`, GO / STOP) and apply.json (`fix apply`)
+                   dry-run.json / .md / .log (`fix dry-run`, GO / STOP), apply.json + rollback.md (`fix apply`),
+                   verify.json / .md (`fix verify`, on main) and restore.json (`fix restore`)
   decisions.json   accepted risks and the install guard's records
   runs/
     20261213-101530Z_scan_main_402b568/
@@ -224,7 +225,9 @@ The dry run never changes the project. A candidate environment (`--build-env`, `
 the project, in your cache folder (or `--env-dir`), only within `download_limit_mb` (settings.toml, default
 200 MB; above it nothing is downloaded and a warning says how much is needed and how to raise it). `apply` needs
 the dry run's GO on the same commit; `--install` also moves the environment (its `pip freeze` is kept outside
-the project first). By hand instead: change the requirement or lock file to the recommended version, rebuild the
+the project first). It also writes `rollback.md` into the record folder, committed with the fix so reviewers see
+it: the commit the fix started from, each pin before and after, the restore points and the commands to undo it.
+By hand instead: change the requirement or lock file to the recommended version, rebuild the
 environment, run the tests, commit.
 
 This run, on a clean tree on the fix branch, is the evidence after the fix. Compare its `scan.md` (or the
@@ -237,8 +240,28 @@ After the pull request is merged:
 
 ```bash
 git switch main && git pull
-vulniproof scan
+vulniproof fix verify VR-001    # with a fix record; else: vulniproof scan
 ```
+
+`fix verify` checks that the fix commit is in main's history (nothing changed outside `vulniproof/`), runs a
+normal full scan and compares: **KEEP** when the record's ids are gone from the packages it moved and no new id
+appeared there; else **ROLLBACK recommended**, naming each id still found or new. An id left only in an
+environment the fix did not move (`apply` without `--install`) is named but does not count; new ids in other
+packages are listed, not counted. It writes `vulniproof/fixes/VR-001/verify.json` (schema
+`vulniproof-fix-verify/v1`) + `verify.md` and commits nothing. Then delete the fix branch: the register shows
+*being fixed* while it exists.
+
+To roll back:
+
+```bash
+vulniproof fix restore VR-001             # on main: branch revert/vuln-VR-001, git revert of the fix, one commit
+vulniproof fix restore VR-001 --install   # also puts a moved environment back from its restore point
+```
+
+`fix restore` reverts the merge commit that brought the fix in (or the fix commit itself after a fast-forward,
+rebase or squash), keeps the record folder as evidence and writes `restore.json` (schema
+`vulniproof-fix-restore/v1`). If a later commit changed the same lines, it stops and changes nothing. Push the
+branch and merge it like any pull request; the next scan on main reopens the ids. No git tags are created.
 
 The new baseline run shows the fix on main, and the **vulnerability register** records it. Commit the run
 folder and `vulniproof/register.json` + `register.md`.
@@ -249,7 +272,7 @@ vulnerability id ever found on main, with one status at a time:
 | Status | When |
 | --- | --- |
 | *open* | Found, with no fix under way and no accepted risk; or found again after it was fixed (*reopened*), or its exception has expired |
-| *being fixed* | A fix record (VR-###) works on it (set by `vulniproof fix start`, coming with the fix branches) |
+| *being fixed* | A fix record (VR-###) works on it: its branch `fix/vuln-VR-###-...` exists (set by `vulniproof fix start`) |
 | *accepted risk* | An exception in the settings (owner, reason, end date) covers it in every place it is open |
 | *fixed* | Gone from a run of a clean tree on main. The evidence: the last run on main that still found it (*before*) and this run (*after*), with its commit |
 

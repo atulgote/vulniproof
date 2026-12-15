@@ -103,7 +103,12 @@ def test_install_shows_the_conflict_and_still_installs(
     monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / ".venv"))
     pip = FakePip([("packaging", "26.4")])
     notes: list[str] = []
-    assert guard(tmp_path, ["packaging==26.4"], pip, after=lambda: notes.append("x") or "updated") == 0
+
+    def after() -> str:
+        notes.append("x")
+        return "updated"
+
+    assert guard(tmp_path, ["packaging==26.4"], pip, after=after) == 0
     assert len(pip.calls) == 2 and notes == ["x"]  # the real install ran, then the matrix update
     err = capsys.readouterr().err
     assert "dependency matrix check (vulniproof/matrix.json, environment .venv):" in err

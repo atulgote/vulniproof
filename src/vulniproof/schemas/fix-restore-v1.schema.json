@@ -1,0 +1,83 @@
+{
+  "description": "vulniproof/fixes/VR-###/restore.json.",
+  "properties": {
+    "at": {
+      "title": "At",
+      "type": "string"
+    },
+    "branch": {
+      "description": "the revert branch (revert/vuln-VR-###)",
+      "title": "Branch",
+      "type": "string"
+    },
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "environments": {
+      "description": "environments put back (--install)",
+      "items": {
+        "type": "string"
+      },
+      "title": "Environments",
+      "type": "array"
+    },
+    "files": {
+      "description": "files the revert puts back",
+      "items": {
+        "type": "string"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "from_commit": {
+      "description": "the main commit it starts from",
+      "title": "From Commit",
+      "type": "string"
+    },
+    "merge": {
+      "description": "the reverted commit is a merge (git revert -m 1)",
+      "title": "Merge",
+      "type": "boolean"
+    },
+    "not_restored": {
+      "description": "environments left as they are, and why",
+      "items": {
+        "type": "string"
+      },
+      "title": "Not Restored",
+      "type": "array"
+    },
+    "reverted": {
+      "description": "the commit reverted: the merge of the fix, or the fix commit",
+      "title": "Reverted",
+      "type": "string"
+    },
+    "schema": {
+      "const": "vulniproof-fix-restore/v1",
+      "default": "vulniproof-fix-restore/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "tool_version": {
+      "title": "Tool Version",
+      "type": "string"
+    },
+    "vr": {
+      "title": "Vr",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vr",
+    "by",
+    "at",
+    "tool_version",
+    "branch",
+    "from_commit",
+    "reverted",
+    "merge"
+  ],
+  "title": "Restored",
+  "type": "object"
+}
