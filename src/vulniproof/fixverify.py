@@ -92,7 +92,7 @@ def rollback_text(vr: str, started: fix.Started, applied: fixrun.Applied) -> str
         f"| Fix branch | `{applied.branch}` |",
         f"| Started from | `{started.base_branch}` @ `{started.base_commit[:7]}` |",
         f"| Dry run GO on | `{applied.dry_run_commit[:7]}` |",
-        f"| Applied by | {applied.by}, {applied.at} UTC |",
+        f"| Applied by | {applied.by}, {applied.at} |",
     ]
     out = [f"# {vr}: how to roll it back", "",
            "Written by `vulniproof fix apply` and committed with the fix, so it is in the pull request before anyone "
@@ -256,7 +256,7 @@ def verify_markdown(v: Verified, started: fix.Started) -> str:
     word = "KEEP" if v.verdict == "KEEP" else "ROLLBACK recommended"
     out = [f"# {v.vr}: verify — **{word}**", "",
            f"Scan `vulniproof/runs/{v.run}` on `{v.branch}` @ `{v.commit[:7]}` (fix commit `{v.fix_commit[:7]}`), "
-           f"{v.at} UTC, by {v.by}, vulniproof {v.tool_version}.", "",
+           f"{v.at}, by {v.by}, vulniproof {v.tool_version}.", "",
            f"- Closed ({len(v.closed)}): {', '.join(v.closed) or '-'}"]  # fmt: skip
     for title, items in (("Still found", v.still_open), ("New in a package the fix moved", v.new_in_moved),
                          ("Left in an environment the fix did not move (not counted)", v.left_in_environments),

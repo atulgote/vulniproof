@@ -71,6 +71,8 @@ def test_the_rollback_plan_names_the_commits_and_the_commands() -> None:
     assert "- requirements.txt: torch==1.0 -> torch==2.0" in text
     assert "`vulniproof fix verify VR-001`" in text and "`vulniproof fix restore VR-001`" in text
     assert "`revert/vuln-VR-001`" in text and "no git tags" in text and "- none" in text
+    applied.at = "2026-12-15 08:34 UTC"
+    assert "| Applied by | T, 2026-12-15 08:34 UTC |" in fixverify.rollback_text("VR-001", s, applied)
 
 
 def test_the_schema_files_are_the_models() -> None:
@@ -124,6 +126,7 @@ def test_apply_commits_the_rollback_plan_then_verify_on_main_says_keep_and_commi
     assert {e["id"]: e["status"] for e in reg["entries"]}[v["closed"][0]] in ("fixed", "being fixed")
     md = (proj / "vulniproof" / "fixes" / "VR-001" / "verify.md").read_text(encoding="utf-8")
     assert md.startswith("# VR-001: verify — **KEEP**") and "git branch -d fix/vuln-VR-001-requests" in md
+    assert "UTC UTC" not in md and " UTC, by " in md
     assert git(proj, "tag") == ""  # no tags, ever
 
 
