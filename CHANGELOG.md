@@ -60,6 +60,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
   writes `apply.json` (schema `vulniproof-fix-apply/v1`) and makes the final commit on the fix branch. It never
   pushes or merges.
 
+### Fixed
+
+- `advise` on a requirement file without an environment now checks what needs the package too: each pinned
+  package's own requirements come from PyPI (as the dependency matrix reads its ties). A package that pins the
+  vulnerable one exactly moves with it (VerifyVision-Pro, 0.1.0 install test 2026-12-15: torch 2.0.1 -> 2.13.0 now
+  names torchvision 0.15.2 -> 0.28.0, and pip proves the set; before, the proof failed with only a temporary file's
+  line number as the reason). The search for such a version reads up to 80 releases, stopping at the first that fits.
+
 ### Changed
 
 - `test_command` in `settings.toml` is run by vulniproof only when asked, in `fix dry-run --run-tests` (it was

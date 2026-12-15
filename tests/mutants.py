@@ -178,6 +178,10 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ('fixrun.py', 'set(changes) - set(left)', 'set(changes)', "a package with no wheel listed again and again"),
     ('fixrun.py', '            _drop_empty(os.path.dirname(target), stop=os.path.dirname(home))', '            pass',
      "empty folders left in the cache"),
+    # 0.2.0: a pinned package that needs the moved one moves too, also in a requirement file (VerifyVision-Pro)
+    ('advise.py', '{d: None for d in w.installed if d not in w.unpinned}', '{}',
+     "requirement file: what needs the package is not checked"),
+    ('advise.py', 'tries = tries[:TRY_DEPENDENT]', 'tries = tries[:TRY_MOVE]', "a dependent far behind is not found"),
 ]  # fmt: skip
 
 

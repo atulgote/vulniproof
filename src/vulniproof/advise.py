@@ -7,7 +7,8 @@ installed one that
 1. supports the project's Python (`Requires-Python`) and has a wheel for that Python and platform,
 2. has no known advisory itself (OSV, every advisory, not only the one found), is not yanked and not a pre-release,
 3. stays inside the owner's matrix hold for the package, if any,
-4. is accepted by every installed package that needs it, or else names the smallest upgrade of that package that
+4. is accepted by every installed (or, in a requirement file, pinned) package that needs it, or else names the
+   smallest upgrade of that package that
    accepts it (and that passes 1-3 itself): "also move",
 5. finds what it needs itself installed, or else names the smallest usable version of that: "also move".
 
@@ -67,6 +68,9 @@ LIMIT = (
     "same. Run the project's own tests on the new set before it goes live."
 )
 TRY_UP, TRY_DOWN, TRY_MOVE, MAX_SKIPPED, MAX_PIP, MAX_MOVES = 40, 15, 25, 20, 16, 12
+# A package that pins what it needs exactly (torchvision: torch ==x.y.z) has to move many releases at once; its
+# releases are read one by one and the search stops at the first that accepts the new version.
+TRY_DEPENDENT = 80
 TOOLING = frozenset({"pip", "setuptools", "wheel"})
 PIP_TIMEOUT = 900
 
@@ -301,7 +305,7 @@ class Engine:
     def move_dependent(self, w: Where, dep: str, name: str, version: str) -> tuple[str | None, str]:
         """The installed `dep` refuses `name` `version`: its smallest usable, clean release that accepts it."""
         tries = [v for v in _candidates(self.facts.releases(dep), w.installed[dep]) if not self.usable(w, dep, v)]
-        tries = tries[:TRY_MOVE]
+        tries = tries[:TRY_DEPENDENT]
         if not tries:
             return None, f"no newer usable {dep} release"
         clean = self.facts.clean(dep, tries)
@@ -347,11 +351,21 @@ class Engine:
             moves.append(
                 AlsoMove(package=n, version=w.installed[n], to=to, reason=f"{name} {version} needs {n}{r.specifier}")
             )
-        for dep, entry in sorted((w.graph or {}).items()):
+        # What needs it: an environment's installed metadata; for a requirement file (no environment) the PyPI
+        # metadata of each pinned version, as the dependency matrix reads its ties.
+        dependents: dict[str, dict[str, object] | None] = (
+            dict(w.graph) if w.graph is not None else {d: None for d in w.installed if d not in w.unpinned}
+        )
+        for dep, entry in sorted(dependents.items()):
             if dep == name or dep in TOOLING:
                 continue
             planned = plan.get(dep)
-            texts = (self.facts.requires(dep, planned) or []) if planned else _requires(entry)
+            if planned:
+                texts = self.facts.requires(dep, planned) or []
+            elif entry is not None:
+                texts = _requires(entry)
+            else:
+                texts = self.facts.requires(dep, _public(w.installed[dep])) or []
             for text in texts:
                 r = compat.requirement(text)
                 if r is None or normalize(r.name) != name or not compat.applies(r, w.env):

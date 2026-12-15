@@ -287,6 +287,26 @@ def test_blocked_when_no_release_of_the_package_that_needs_it_accepts_it() -> No
     assert a.skipped[1].reason == "refused by app 2.0 (lib<1.2); none of the next 1 app releases accepts lib 1.2"
 
 
+def test_in_a_requirement_file_a_pinned_package_that_needs_it_moves_with_it() -> None:
+    """VerifyVision-Pro 2026-12-15: requirements.txt only, torchvision 0.15.2 pins torch ==2.0.1. Without an
+    environment the pins' own requirements come from PyPI, so the dependent moves too."""
+    world = World().release("lib", "1.0").release("lib", "1.1")
+    world.release("app", "2.0", requires=("lib==1.0",)).release("app", "2.1", requires=("lib==1.1",))
+    a = recommend(world, where({"lib": "1.0", "app": "2.0"}, graph=False), vuln("lib", "1.0", ["1.1"]))
+    assert a.recommended == "1.1"
+    assert a.also_move == [AlsoMove(package="app", version="2.0", to="2.1", reason="app 2.0 accepts only lib==1.0")]
+
+
+def test_a_dependent_many_releases_behind_is_still_found() -> None:
+    """Each app release pins one lib release; the one that accepts lib 1.1 is 40 releases on."""
+    world = World().release("lib", "1.0").release("lib", "1.1").release("app", "2.0", requires=("lib==1.0",))
+    for i in range(1, 40):
+        world.release("app", f"2.{i}", requires=("lib==1.0",))
+    world.release("app", "2.40", requires=("lib==1.1",))
+    a = recommend(world, where({"lib": "1.0", "app": "2.0"}, graph=False), vuln("lib", "1.0", ["1.1"]))
+    assert [(m.package, m.to) for m in a.also_move] == [("app", "2.40")]
+
+
 def test_what_it_needs_itself_moves_too() -> None:
     world = World().release("lib", "1.0").release("lib", "1.1", requires=("dep>=2",))
     world.release("dep", "1.5").release("dep", "2.0").release("dep", "2.1")
