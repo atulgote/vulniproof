@@ -205,6 +205,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "verify / restore off the main branch"),
     ('fixverify.py', 'if fix._run_git(root, "diff", "--cached", "--quiet").returncode != 0:', 'if False:',
      "restore commits what was staged"),
+    ('fixrun.py', '        if over and not build_env:\n            size_note +=',
+     '        if False:\n            size_note +=', "over the limit without --build-env: pass with no reason why"),
 ]  # fmt: skip
 
 

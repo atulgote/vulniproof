@@ -277,6 +277,13 @@ def test_over_the_download_limit_nothing_is_built_and_the_user_is_told_how_to_ra
     monkeypatch.setenv(fixrun.ENV_DIR_VAR, str(proj / "envs"))
     assert main(["fix", "dry-run", "VR-001", "--build-env", "--download-limit-mb", "400"], http=client) == 2
     assert "is inside the project" in capsys.readouterr().err
+    # without --build-env the size is shown, and why it does not stop this run
+    monkeypatch.setenv(fixrun.ENV_DIR_VAR, str(tmp_path / "envs"))
+    assert main(["fix", "dry-run", "VR-001"], http=client) == 0
+    assert (
+        "download size: pass: a candidate environment would download 300.0 MB; above the download limit of 200 MB "
+        "(nothing is downloaded now; the limit applies to --build-env)" in capsys.readouterr().out
+    )
 
 
 @pytest.mark.usefixtures("saving")

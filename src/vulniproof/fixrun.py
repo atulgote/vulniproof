@@ -463,6 +463,8 @@ def dry_run(
         over = total is None or total > limit_mb * MB
         where = "above" if over else "within"
         size_note = f"a candidate environment would download {shown}; {where} the download limit of {limit_mb} MB"
+        if over and not build_env:
+            size_note += " (nothing is downloaded now; the limit applies to --build-env)"
         pr.steps.append(Step(name="download size", result="stop" if over and build_env else "pass", note=size_note))
         if not build_env:
             continue
