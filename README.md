@@ -21,12 +21,12 @@ Every run is saved in the project, in `vulniproof/runs/` (readable report, full 
 branch and commit, a detailed log), so each project keeps its own history and the evidence of a fix travels
 with the code: [the project folder](https://github.com/atulgote/vulniproof/blob/main/docs/project-folder.md).
 
-> **Status: release candidate.** `0.1.0rc3` has everything planned for `0.1.0`: scanning, the policy gate,
-> SBOM output, the install guard, recommended versions (`advise`), the dependency context and fix order, the
-> AI checks A1 and A3-A6, the project folder `vulniproof/` with `init`, and progress on screen. The first full
-> release, `0.1.0`, is planned for **16 December 2026**.
+> **Status:** `0.1.0` is the first full release: scanning, the policy gate, SBOM output, the install guard,
+> recommended versions (`advise`), the dependency context and fix order, the AI checks A1 and A3-A6, the
+> project folder `vulniproof/` with `init`, and progress on screen. What changed: the
+> [changelog](https://github.com/atulgote/vulniproof/blob/main/CHANGELOG.md).
 
-## What 0.1.0 will do
+## What 0.1.0 does
 
 - **Scan** a virtual environment, `requirements*.txt`, `pyproject.toml` (dependencies, extras, build
   requirements) and pip / uv lock files against [OSV](https://osv.dev), with
@@ -74,7 +74,7 @@ older project), every command, the settings, CI and pre-commit. Everything works
 CI; a GitHub Action is there too, as an optional shortcut for the same command.
 
 ```bash
-pip install --pre vulniproof          # test releases; plain `pip install vulniproof` from 16 December 2026
+pip install vulniproof               # or: pipx install vulniproof
 
 vulniproof init                       # once: main branch, Python, platform, test command, what is committed
 vulniproof scan                       # the current folder: requirement files, pyproject.toml, lock files, venvs

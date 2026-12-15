@@ -71,7 +71,8 @@ def test_scan_saves_the_run_in_the_project_folder(saving: None, http: HttpClient
     assert rec.schema_ == "vulniproof-run/v1" and rec.command == "scan" and rec.exit_code == 0
     assert rec.project == "app" and rec.counts["high"] >= 1 and any(f.package == "requests" for f in rec.findings)
     assert rec.reports == ["run.json", "scan.json", "scan.md", "vulniproof.log"]
-    assert str(tmp_path) not in json.dumps(rec.arguments)  # inside the project: relative; outside: only the name
+    # inside the project: relative; outside: only the name (not json.dumps: on Windows it doubles the backslashes)
+    assert not [a for a in rec.arguments if str(tmp_path) in a]
     assert ScanResult.model_validate_json((run / "scan.json").read_text(encoding="utf-8")).findings
     # the folder itself is never scanned: a requirement file inside it is not a target
     (run / "requirements.txt").write_text("jinja2==2.10\n", encoding="utf-8")
@@ -161,7 +162,8 @@ def test_store_elsewhere_records_the_scanned_projects_branch_and_commit(
     assert rec.git is not None and (rec.git.branch, rec.git.commit, rec.git.dirty) == ("feature/x", head, False)
     assert run.name.endswith(f"_scan_feature-x_{head[:7]}")
     assert rec.project == "audited" and rec.arguments[1] == "."  # relative to the scanned project, no local path
-    assert str(tmp_path) not in json.dumps(rec.arguments)
+    assert not [a for a in rec.arguments if str(tmp_path) in a]
+    assert "<outside the project>/evidence" in rec.arguments  # --store DIR outside the project: only its name
     assert f"scanned project: {proj}" in capsys.readouterr().err
 
 

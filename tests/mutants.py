@@ -64,7 +64,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("ai/local.py", "if rel in tracked:", "if rel not in tracked:", "committed .env missed"),
     ("ai/local.py", 'if cfg.model_pinning == "off":', 'if cfg.model_pinning == "warn":', "model_pinning ignored"),
     ("output/markdown.py", '.replace("|", r"\\|")', "", "pipes break the report table"),
-    ("output/markdown.py", '_CONTROL.sub(" ", text)', "text", "line breaks break the report table"),
+    ("output/markdown.py", '_CONTROL.sub(" ", text).replace(', "text.replace(", "line breaks break the report table"),
     ("ai/a1.py", "limit = 2 if len(b) >= 10 else 1 if len(b) >= 5 else 0",
      "limit = 2 if len(b) >= 10 else 0", "one-letter look-alikes missed"),
     ("ai/a1.py", "if rest_a and rest_b and head_a == head_b:", "if False:", "pytest-env reported as pytest-cov"),
