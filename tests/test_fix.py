@@ -158,7 +158,7 @@ def test_plan_on_main_start_makes_the_branch_and_the_register_says_being_fixed(
     main(["scan", ".", "--no-ai", "--fail-on", "none", "-q"], http=http)
     reg = register.read(str(proj / "vulniproof"))
     assert reg is not None and {e.status for e in reg.entries} == {"being fixed"}
-    assert "now being fixed" in (sorted(runs(proj))[-1] / "run.json").read_text(encoding="utf-8")
+    assert "now being fixed" in (runs(proj)[-1] / "run.json").read_text(encoding="utf-8")
     assert reg.entries[0].fix == register.FixRecord(vr="VR-001", branch="fix/vuln-VR-001-requests")
     git(proj, "stash", "-q", "-u")  # the scan's own files: keep the tree clean for the next start
     assert main(["fix", "start", "VR-001"]) == 2 and "VR-001 is already started" in capsys.readouterr().err

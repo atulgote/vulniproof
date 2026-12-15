@@ -42,13 +42,22 @@ def make_repo(path: Path, files: dict[str, str]) -> Path:
         (path / name).parent.mkdir(parents=True, exist_ok=True)
         (path / name).write_text(text, encoding="utf-8")
     git(path, "init", "-q")
+    git(path, "config", "user.name", "Test")  # vulniproof's own commits (fix apply / restore) need one, as on any
+    git(path, "config", "user.email", "test@example.invalid")  # user's machine; a CI runner has none
     git(path, "add", ".")
     git(path, "commit", "-q", "-m", "first")
     return path
 
 
 def runs(root: Path) -> list[Path]:
-    return sorted((root / "vulniproof" / "runs").iterdir())
+    """Oldest first. Two runs in the same second sort by commit in their names, so the time run.json was written
+    decides between them (a fast machine makes such pairs)."""
+
+    def when(p: Path) -> tuple[str, int]:
+        rec = p / "run.json"
+        return p.name[:16], rec.stat().st_mtime_ns if rec.exists() else 0
+
+    return sorted((root / "vulniproof" / "runs").iterdir(), key=when)
 
 
 def record(run: Path) -> RunRecord:
