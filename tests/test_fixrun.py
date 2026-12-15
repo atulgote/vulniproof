@@ -140,17 +140,23 @@ def test_candidate_environments_never_live_inside_the_project(tmp_path: Path, mo
 class Pip:
     """Stands in for pip and the test command: writes the report the test asks for, records every command."""
 
-    def __init__(self, install: list[dict[str, Any]], fail: str = "") -> None:
-        self.install, self.fail = install, fail
+    def __init__(
+        self, install: list[dict[str, Any]], fail: str = "", as_is: list[dict[str, Any]] | str | None = None
+    ) -> None:
+        """`as_is`: the answer for the requirement file without the fix (a text: pip fails with it)."""
+        self.install, self.fail, self.as_is = install, fail, as_is
         self.calls: list[list[str]] = []
 
     def __call__(self, cmd: list[str], cwd: str | None, env: dict[str, str] | None, timeout: int) -> tuple[int, str]:
         self.calls.append(cmd)
         if "--report" in cmd:
-            if self.fail:
-                return 1, self.fail
+            asked = Path(cmd[cmd.index("-r") + 1]).read_text(encoding="utf-8").split()
+            old = self.as_is is not None and REQ.strip() in asked
+            if fail := self.as_is if old and isinstance(self.as_is, str) else self.fail:
+                # as pip 26: what clashes is information, so not printed with --quiet
+                return 1, fail.split("The conflict is caused by:")[0] if "--quiet" in cmd else fail
             with open(cmd[cmd.index("--report") + 1], "w", encoding="utf-8") as fh:
-                json.dump({"install": self.install}, fh)
+                json.dump({"install": self.as_is if old else self.install}, fh)
             return 0, ""
         if cmd[-1] == "freeze" or "freeze" in cmd:
             return 0, "requests==2.19.0\n"
@@ -328,10 +334,24 @@ def test_tests_run_only_when_asked_and_a_set_that_does_not_resolve_or_keeps_the_
     assert main(["fix", "dry-run", "VR-001"], http=client) == 1
     assert "re-scan: stop: still found:" in capsys.readouterr().out
     assert main(["fix", "apply", "VR-001"]) == 2 and "says STOP" in capsys.readouterr().err  # never after a STOP
-    # a new id the project did not have: STOP
-    monkeypatch.setattr(fixrun, "_run", Pip([_item("requests", target), _item("jinja2", "2.10")]))
+    # pip names what clashes: shown, not only the lines of a temporary file
+    clash = (
+        "ERROR: Cannot install -r C:\\Temp\\set.txt (line 1) because these package versions have conflicting "
+        "dependencies.\n\nThe conflict is caused by:\n    app 2.0 depends on lib<1.2\n\nTo fix this you could try to:\n"
+    )
+    monkeypatch.setattr(fixrun, "_run", Pip([], fail=clash))
+    assert main(["fix", "dry-run", "VR-001"], http=client) == 1
+    assert "resolve: stop: conflict: app 2.0 depends on lib<1.2\n" in capsys.readouterr().out
+    # a new id the project did not have (the fix pulls it in, the file as it is does not): STOP
+    with_jinja = [_item("requests", target), _item("jinja2", "2.10")]
+    monkeypatch.setattr(fixrun, "_run", Pip(with_jinja, as_is=[_item("requests", "2.19.0")]))
     assert main(["fix", "dry-run", "VR-001"], http=client) == 1
     assert "new:" in capsys.readouterr().out
+    # the file as it is now does not resolve: it cannot be told, so STOP, and the reason says so
+    monkeypatch.setattr(fixrun, "_run", Pip(with_jinja, as_is="ERROR: ResolutionImpossible: conflict in old"))
+    assert main(["fix", "dry-run", "VR-001"], http=client) == 1
+    out = capsys.readouterr().out
+    assert "new:" in out and "could not be checked: ERROR: ResolutionImpossible: conflict in old)" in out
     # a change outside the record's folder: refused
     (proj / "stray.txt").write_text("x", encoding="utf-8")
     assert main(["fix", "dry-run", "VR-001"], http=client) == 2
@@ -341,6 +361,30 @@ def test_tests_run_only_when_asked_and_a_set_that_does_not_resolve_or_keeps_the_
     git(proj, "switch", "-q", "main")
     assert main(["fix", "dry-run", "VR-001"], http=client) == 2
     assert "switch to the branch of VR-001" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("saving")
+@pytest.mark.skipif(not HAS_GIT, reason="git not installed")
+def test_an_id_in_a_package_the_file_does_not_name_is_not_new_when_the_file_has_it_without_the_fix(
+    http: HttpClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """CIP dry run 2026-12-15: 54 ids in packages the 20 pins pull in (one with no fix at all) stopped every fix."""
+    proj, target = _started(tmp_path, http, monkeypatch)
+    capsys.readouterr()
+    client = _client({"requests": MB, "jinja2": MB})
+    pip = Pip([_item("requests", target), _item("jinja2", "2.10")],
+              as_is=[_item("requests", "2.19.0"), _item("jinja2", "2.10")])  # fmt: skip
+    monkeypatch.setattr(fixrun, "_run", pip)
+    assert main(["fix", "dry-run", "VR-001"], http=client) == 0
+    out = capsys.readouterr().out
+    assert "re-scan: pass: the record's ids are gone; no new id" in out and "VR-001: dry run GO" in out
+    assert len(pip.calls) == 2  # the fixed set, then the file as it is now
+    d = json.loads((proj / "vulniproof" / "fixes" / "VR-001" / "dry-run.json").read_text(encoding="utf-8"))
+    ids = d["places"][0]["indirect_ids"]
+    assert ids and d["places"][0]["new_ids"] == []
+    (told,) = d["warnings"]
+    assert told.startswith(f"requirements.txt: {len(ids)} known vulnerability id(s) in packages the file does not name")
+    assert "(jinja2 2.10)" in told and "open with and without this fix" in told
 
 
 def test_the_schema_files_are_the_models() -> None:

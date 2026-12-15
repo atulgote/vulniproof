@@ -7,7 +7,8 @@
 2. pip `install --dry-run --report` (wheels only, the place's Python): the set must resolve; no package is
    downloaded (Q12);
 3. the resolved set is checked like a scan: the record's ids must be gone and no id may appear that was not open
-   in that place before;
+   in that place before. A requirement file names only the direct packages, so for an id in what they pull in the
+   file as it is now is resolved and checked the same way: an id found there too is not new;
 4. the download size, from the file sizes PyPI lists;
 5. only when asked (`--build-env`, or `--run-tests`): a virtual environment outside the project (Q13), within the
    download limit (BR-44: `download_limit_mb`, default 200 MB; a size PyPI does not list counts as over),
@@ -44,8 +45,9 @@ from pydantic import BaseModel, Field
 from vulniproof import fix, horizon, register
 from vulniproof import matrix as dep_matrix
 from vulniproof.http import HttpClient, HttpError
-from vulniproof.model import Component
+from vulniproof.model import Component, ScanResult
 from vulniproof.names import normalize
+from vulniproof.pipargs import conflict, without_progress
 from vulniproof.progress import LOG
 from vulniproof.scan import collect_specs, evaluate
 
@@ -96,6 +98,10 @@ class PlaceRun(BaseModel):
     biggest: list[str] = Field(default_factory=list, description="the largest downloads, 'name version: N MB'")
     ids_left: list[str] = Field(default_factory=list, description="the record's ids still found after the fix")
     new_ids: list[str] = Field(default_factory=list, description="ids the candidate has that were not open here")
+    indirect_ids: list[str] = Field(
+        default_factory=list,
+        description="requirement file: ids of packages it does not name, found with the fix and without it: not new",
+    )
     steps: list[Step] = Field(default_factory=list)
 
 
@@ -252,15 +258,17 @@ def resolve(lines: list[str], python: str, run: Runner) -> tuple[bool, str, list
         with open(req, "w", encoding="utf-8") as fh:
             fh.write("".join(f"{x}\n" for x in lines))
         cmd = [sys.executable, "-m", "pip", "install", "--dry-run", "--ignore-installed", "--only-binary", ":all:",
-               "--disable-pip-version-check", "--no-input", "--quiet", "--python-version", python,
+               "--disable-pip-version-check", "--no-input", "--python-version", python,
                "--report", rep, "-r", req]  # fmt: skip
         code, out = run(cmd, None, None, 1800)
         if "No module named pip" in out:
             return False, "pip is not available to vulniproof", []
         if code != 0 or not os.path.isfile(rep):
+            if why := conflict(out):
+                return False, why, []
             keep = [  # pip's reasons; its list of versions skipped for another Python is noise and comes first
                 ln.strip()[:300]
-                for ln in out.splitlines()
+                for ln in without_progress(out)
                 if re.search(r"conflict|cannot|could not|requires|error|no matching", ln, re.I)
                 and not re.search(r"Ignored the following (yanked )?versions", ln)
             ]
@@ -305,6 +313,39 @@ def limit_message(vr: str, place: str, total: int | None, biggest: list[str], li
         f"vulniproof/settings.toml, or run again with --download-limit-mb "
         f"{max(limit * 2, (total or 0) // MB + 100) if total is not None else 'N'}."
     )
+
+
+def _resolve_wheels(
+    lines: list[str], python: str, run: Runner, changes: dict[str, tuple[str, str]]
+) -> tuple[bool, str, list[dict[str, Any]], list[str]]:
+    """`resolve`, again without the packages that have no wheel (never one of the changes); and their names."""
+    ok, words, items = resolve(lines, python, run)
+    left: list[str] = []
+    while not ok and len(left) < MAX_LEFT_OUT:
+        gone = {normalize(n) for n in NO_WHEEL.findall(words)} - set(changes) - set(left)
+        if not gone:
+            break
+        left += sorted(gone)
+        lines = [x for x in lines if normalize(re.split(r"[<>=!~\[; ]", x, maxsplit=1)[0]) not in gone]
+        ok, words, items = resolve(lines, python, run)
+    return ok, words, items, left
+
+
+def _check(items: list[dict[str, Any]], what: str, place: str, http: HttpClient) -> ScanResult:
+    """A scan of the set pip resolved."""
+    res = collect_specs([])
+    res.root = what
+    res.components = [
+        Component(
+            name=normalize(str((i.get("metadata") or {}).get("name"))),
+            version=str((i.get("metadata") or {}).get("version")),
+            location=place,
+        )
+        for i in items
+    ]
+    res.targets[0].components = len(res.components)
+    evaluate(res, http)
+    return res
 
 
 def _found_ids(result_findings: list[Any]) -> dict[str, set[str]]:
@@ -390,15 +431,7 @@ def dry_run(
             continue
         LOG.info("%s: resolving %s (%d change(s), Python %s)", vr, place, len(changes), python)
         lines = candidate_lines(m, place, kind, changes)
-        ok, words, items = resolve(lines, python, run)
-        left: list[str] = []
-        while not ok and len(left) < MAX_LEFT_OUT:
-            gone = {normalize(n) for n in NO_WHEEL.findall(words)} - set(changes) - set(left)
-            if not gone:
-                break
-            left += sorted(gone)
-            lines = [x for x in lines if normalize(re.split(r"[<>=!~\[; ]", x, maxsplit=1)[0]) not in gone]
-            ok, words, items = resolve(lines, python, run)
+        ok, words, items, left = _resolve_wheels(lines, python, run, changes)
         if left:
             note = (f"left out of the candidate (no wheel on PyPI for Python {python}: source only, not on PyPI, or "
                     f"not for this Python): {', '.join(left)}")  # fmt: skip
@@ -418,18 +451,7 @@ def dry_run(
         pr.steps.append(Step(name="resolve", result="pass", note=f"{len(items)} packages resolve together"
                              + (f"; {note}" if left else "")))  # fmt: skip
         # re-scan
-        res = collect_specs([])
-        res.root = f"fix dry-run {vr} {place}"
-        res.components = [
-            Component(
-                name=normalize(str((i.get("metadata") or {}).get("name"))),
-                version=str((i.get("metadata") or {}).get("version")),
-                location=place,
-            )
-            for i in items
-        ]
-        res.targets[0].components = len(res.components)
-        evaluate(res, http)
+        res = _check(items, f"fix dry-run {vr} {place}", place, http)
         if res.errors:
             pr.steps.append(Step(name="re-scan", result="stop", note="; ".join(res.errors)[:600]))
             reasons.append(f"{place}: the re-scan did not complete: {res.errors[0]}")
@@ -439,10 +461,31 @@ def dry_run(
         pr.ids_left = sorted(i for i, names in found.items() if names & record_ids)
         pr.new_ids = sorted(i for i, names in found.items() if not names & before and not names & record_ids)
         bad = [f"{f.package} {f.version} {f.id}" for f in res.findings if f.malicious]
+        unsure = ""
+        if pr.new_ids and kind == "requirement file":
+            LOG.info("%s: resolving %s as it is now, to tell new ids from old ones", vr, place)
+            ok_now, why_not, items_now, _ = _resolve_wheels(candidate_lines(m, place, kind, {}), python, run, {})
+            now = _check(items_now, f"fix dry-run {vr} {place} as it is now", place, http) if ok_now else None
+            if now is None or now.errors:
+                why_not = why_not if now is None else now.errors[0]
+                unsure = (f" (ids of packages the file does not name may be old: the file as it is now could not be "
+                          f"checked: {why_not})")  # fmt: skip
+            else:
+                open_now = {n for f in now.findings for n in (f.id, *f.aliases)}
+                pr.indirect_ids = [i for i in pr.new_ids if found[i] & open_now]
+                pr.new_ids = [i for i in pr.new_ids if not found[i] & open_now]
+            if pr.indirect_ids:
+                old = set(pr.indirect_ids)
+                have = sorted({f"{f.package} {f.version}" for f in res.findings if f.id in old})
+                warnings.append(
+                    f"{place}: {len(old)} known vulnerability id(s) in packages the file does not name "
+                    f"({', '.join(have[:8])}{' ...' if len(have) > 8 else ''}) are open with and without this fix: "
+                    "not new, not closed by it, and not in the register; scan the environment to see and fix them"
+                )
         if pr.ids_left or pr.new_ids or bad:
             note = "; ".join(filter(None, [
                 f"still found: {', '.join(pr.ids_left)}" if pr.ids_left else "",
-                f"new: {', '.join(pr.new_ids)}" if pr.new_ids else "",
+                f"new: {', '.join(pr.new_ids)}{unsure}" if pr.new_ids else "",
                 f"malicious: {', '.join(bad)}" if bad else "",
             ]))  # fmt: skip
             pr.steps.append(Step(name="re-scan", result="stop", note=note))

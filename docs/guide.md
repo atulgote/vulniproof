@@ -540,6 +540,13 @@ has only as source would need its own setup code run to be checked, which vulnip
 is left out with a warning; if another package needs it, the dry run says STOP and names it. The Python used is
 `python` in `settings.toml`, else the environment's own, else the one vulniproof runs on: set it when the project
 runs on another Python (`python = "3.10"`), or packages built for that Python only look missing.
+
+**Vulnerabilities in packages a requirement file does not name.** The file names only the direct packages; pip
+pulls in the rest, and those can have vulnerabilities of their own. When the dry run finds one there, it also
+resolves the file as it is now: an id found in both is not new, so it does not stop the fix. A warning names the
+packages, because this fix does not close those ids and the register does not have them: scan the environment
+(`.venv`) as well to see and fix them. An id only the fixed set has is new: STOP.
+
 Details: [project folder, step 3](project-folder.md#step-3-fix-on-a-feature-branch-the-after).
 
 ### sbom

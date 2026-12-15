@@ -127,9 +127,14 @@ class FakePip:
         lines = Path(cmd[cmd.index("-r") + 1]).read_text(encoding="utf-8").split()
         self.sets.append(lines)
         if self.fails(lines):
-            return 1, (
-                "ERROR: Cannot install lib==1.2 because these package versions have conflicting dependencies.\n"
-                "The conflict is caused by:\n    app 2.0 depends on lib<1.2\n"
+            # as pip 26: what clashes is information, so not printed with --quiet
+            causes = (
+                "Collecting lib==1.2 (from -r C:\\Temp\\set.txt (line 2))\n\nThe conflict is caused by:\n"
+                "    The user requested lib==1.2\n    app 2.0 depends on lib<1.2\n\nTo fix this you could try to:\n"
+            )
+            return 1, ("" if "--quiet" in cmd else causes) + (
+                "ERROR: Cannot install -r C:\\Temp\\set.txt (line 1) and lib==1.2 because these package versions have "
+                "conflicting dependencies.\nERROR: ResolutionImpossible: for help visit https://pip.pypa.io/\n"
             )
         names = [re.split(r"[=<>]", line)[0] for line in lines]
         report = {"install": [{"metadata": {"name": n, "version": "x"}} for n in names]}
@@ -442,7 +447,7 @@ def test_proof_finds_which_change_does_not_resolve() -> None:
     bad, good = rec("lib", "1.0", "1.2"), rec("zed", "1.0", "1.1")
     pip = FakePip(fails=lambda lines: "lib==1.2" in lines)
     advise.prove(w, [bad, good], world.facts(), pip)
-    assert bad.proof == "no" and "Cannot install lib==1.2" in bad.proof_note
+    assert bad.proof == "no" and bad.proof_note == "conflict: the set asks for lib==1.2 | app 2.0 depends on lib<1.2"
     assert good.proof == "yes" and good.proof_note.startswith("installs with the rest as installed")
     assert len(pip.cmds) == 4  # whole set, as installed, each change alone
 

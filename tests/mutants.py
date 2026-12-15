@@ -207,6 +207,17 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "restore commits what was staged"),
     ('fixrun.py', '        if over and not build_env:\n            size_note +=',
      '        if False:\n            size_note +=', "over the limit without --build-env: pass with no reason why"),
+    # found on CIP, 2026-12-15
+    ('fixrun.py', 'if pr.new_ids and kind == "requirement file":', 'if False:',
+     "an old id in an indirect package stops every fix"),
+    ('fixrun.py', 'pr.new_ids = [i for i in pr.new_ids if not found[i] & open_now]', 'pr.new_ids = []',
+     "a new id in an indirect package passes"),
+    ('fixrun.py', 'open_now = {n for f in now.findings for n in (f.id, *f.aliases)}', 'open_now = set(found)',
+     "the file as it is now is not looked at"),
+    ('fixrun.py', '"--no-input", "--python-version", python,', '"--no-input", "--quiet", "--python-version", python,',
+     "a dry run STOP does not say what clashes"),
+    ('advise.py', '"--no-input", "--python-version", w.python', '"--no-input", "--quiet", "--python-version", w.python',
+     "advise's proof 'no' does not say what clashes"),
 ]  # fmt: skip
 
 

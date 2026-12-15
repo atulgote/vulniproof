@@ -55,6 +55,14 @@
           "title": "Ids Left",
           "type": "array"
         },
+        "indirect_ids": {
+          "description": "requirement file: ids of packages it does not name, found with the fix and without it: not new",
+          "items": {
+            "type": "string"
+          },
+          "title": "Indirect Ids",
+          "type": "array"
+        },
         "kind": {
           "enum": [
             "environment",

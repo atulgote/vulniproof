@@ -47,7 +47,8 @@ The dependency matrix, the vulnerability register and fix records, from plan to 
 - `vulniproof fix dry-run VR-###` and `vulniproof fix apply VR-###`: on the record's branch, the dry run takes every
   place of the record (environment or requirement file) as the matrix records it with the targets applied, lets
   pip resolve it (`--dry-run --report`, wheels only, the place's Python; a package with no wheel is left out and
-  named), re-checks the resolved set (the record's ids must be gone, no id the project did not have before) and
+  named), re-checks the resolved set (the record's ids must be gone, no id the project did not have before; for a
+  requirement file, an id in a package it does not name is compared with the file as it is now, and named) and
   shows the download size from PyPI: **GO** or **STOP**, in `vulniproof/fixes/VR-###/dry-run.json` (schema
   `vulniproof-fix-dry-run/v1`) + `dry-run.md` + `dry-run.log`, bound to the commit. Nothing is downloaded and the
   project is not changed. `--build-env` also builds a virtual environment outside the project (the user's cache
@@ -81,6 +82,9 @@ The dependency matrix, the vulnerability register and fix records, from plan to 
   line number as the reason). The search for such a version reads up to 80 releases, stopping at the first that fits.
 - `advise` on screen: the pip proof line says how many recommended versions install with the rest and names each
   one that does not (it was `proof by pip: no, yes`).
+- When pip cannot resolve a set, `advise` says which requirements clash (`conflict: torchvision 0.15.2 depends on
+  torch==2.0.1 | ...`). 0.1.0 ran pip with `--quiet`, which leaves exactly those lines out, so the reason named only
+  lines of a temporary file.
 - `docs/guide.md` is stored with LF line endings again, like every other text file.
 
 ### Changed

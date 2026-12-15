@@ -57,6 +57,7 @@ from vulniproof.model import (
     SourceInfo,
 )
 from vulniproof.names import normalize
+from vulniproof.pipargs import conflict, without_progress
 from vulniproof.progress import LOG
 from vulniproof.sources import osv
 
@@ -558,7 +559,7 @@ def _pip(w: Where, lines: list[str], runner: Runner) -> tuple[bool | None, str, 
         with open(req, "w", encoding="utf-8") as fh:
             fh.write("".join(f"{x}\n" for x in lines))
         cmd = [sys.executable, "-m", "pip", "install", "--dry-run", "--ignore-installed", "--only-binary", ":all:",
-               "--disable-pip-version-check", "--no-input", "--quiet", "--python-version", w.python or "3.11",
+               "--disable-pip-version-check", "--no-input", "--python-version", w.python or "3.11",
                "--report", rep, "-r", req]  # fmt: skip
         if not w.plat.name.startswith("this machine"):
             for tag in w.plat.tags:
@@ -579,11 +580,13 @@ def _pip(w: Where, lines: list[str], runner: Runner) -> tuple[bool | None, str, 
 
 
 def _excerpt(out: str) -> str:
+    if why := conflict(out):
+        return why
     # pip's "Ignored the following versions that require a different python version: ..." is information and can
     # be 1,000+ characters; kept, it pushed the real reason past the cut (T2, Mind2Web). Long version lists shrink.
     keep = [
         _FROM_VERSIONS.sub(_short_versions, ln.strip())[:300]
-        for ln in out.splitlines()
+        for ln in without_progress(out)
         if re.search(r"conflict|cannot install|requires|because|error|no matching", ln, re.I)
         and not re.search(r"ignored the following versions", ln, re.I)
     ]
