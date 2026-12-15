@@ -296,4 +296,4 @@ jobs:
         run: |
           echo "$RESULTS"
           # only these two count: a job no runner took ends as "abandoned", not as a failure
-          if echo "$RESULTS" | grep '"' | grep -Evq '"(success|skipped)"'; then exit 1; fi
+          if echo "$RESULTS" | grep -o '"[^"]*"' | grep -Evq '^"(success|skipped)"$'; then exit 1; fi
