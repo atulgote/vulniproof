@@ -10,7 +10,7 @@ import re
 import sys
 from collections.abc import Sequence
 
-from vulniproof import __version__, advise, compat, deps, fix, horizon, install, progress, register, store
+from vulniproof import __version__, advise, compat, deps, fix, fixrun, horizon, install, progress, register, store
 from vulniproof import decisions as records
 from vulniproof import matrix as dep_matrix
 from vulniproof import policy as policy_engine
@@ -223,12 +223,46 @@ def build_parser() -> argparse.ArgumentParser:
         description="plan: groups the open vulnerabilities of the matrix on main into fix records (VR-###), one per "
         "set of packages that move together, in order; writes vulniproof/fixes/plan.json and plan.md on the main "
         "branch (commit them). start VR-###: on main with a clean tree and the plan committed, creates the branch "
-        "fix/vuln-VR-###-<slug> and vulniproof/fixes/VR-###/ (record + dependency record); nothing is committed.",
+        "fix/vuln-VR-###-<slug> and vulniproof/fixes/VR-###/ (record + dependency record); nothing is committed. "
+        "dry-run VR-###: on the fix branch, resolves the fixed set with pip's report and re-checks it (GO / STOP); "
+        "a candidate environment only with --build-env, the project's tests only with --run-tests. apply VR-###: "
+        "after GO on the same commit, changes the pins and makes the final commit on the fix branch.",
     )
     fx_sub = fx.add_subparsers(dest="fix_command", metavar="STEP", required=True)
     fx_sub.add_parser("plan", help="fix records from the matrix and the register (offline)")
     fx_start = fx_sub.add_parser("start", help="create the fix branch and folder of one fix record")
     fx_start.add_argument("vr", metavar="VR-###")
+    fx_dry = fx_sub.add_parser(
+        "dry-run",
+        help="GO / STOP for one fix record: resolve + re-scan; environment and tests only when asked",
+        description="Runs on the record's branch. Default: pip --dry-run --report of every place of the record with "
+        "the targets applied, then a re-scan (the record's ids gone, no new id), and the download size; nothing is "
+        "downloaded or changed. --build-env: a virtual environment outside the project, installed with hashes, "
+        "pip check; only within the download limit (download_limit_mb in settings.toml, default 200 MB). "
+        "--run-tests: also runs the project's test_command in it. Writes vulniproof/fixes/VR-###/dry-run.json + .md.",
+    )
+    fx_dry.add_argument("vr", metavar="VR-###")
+    fx_dry.add_argument("--build-env", action="store_true", help="build a candidate environment and run pip check")
+    fx_dry.add_argument(
+        "--run-tests", action="store_true", help="run the project's test_command in it (implies --build-env)"
+    )
+    fx_dry.add_argument(
+        "--download-limit-mb", type=int, default=None, metavar="MB",
+        help="most to download for a candidate environment, this run only (settings: download_limit_mb; 0: never)",
+    )  # fmt: skip
+    fx_dry.add_argument("--env-dir", metavar="DIR", help="where candidate environments go (outside the project)")
+    fx_dry.add_argument("--keep-env", action="store_true", help="keep the candidate environment afterwards")
+    fx_apply = fx_sub.add_parser(
+        "apply",
+        help="after a GO: change the pins and make the final commit on the fix branch (never pushes)",
+        description="Needs the dry run's GO on this very commit. Rewrites name==old to name==new in the record's "
+        "requirement files (a package the file does not declare gets a pin line), moves an environment only with "
+        "--install (its pip freeze is kept outside the project first: the restore point), then commits the files "
+        "and vulniproof/fixes/VR-###/ on the fix branch. Never pushes or merges.",
+    )
+    fx_apply.add_argument("vr", metavar="VR-###")
+    fx_apply.add_argument("--install", action="store_true", help="also install the checked set into the environment")
+    fx_apply.add_argument("--env-dir", metavar="DIR", help="where restore points go (outside the project)")
     ini = sub.add_parser(
         "init",
         help=f"set up the project folder {store.FOLDER}/: asks for the main branch, Python, platform, test command "
@@ -320,7 +354,7 @@ def main(argv: Sequence[str] | None = None, http: HttpClient | None = None) -> i
     if args.command == "init":
         return _init(args)
     if args.command == "fix":
-        return _fix(args)
+        return _fix(args, http)
     level = "quiet" if getattr(args, "quiet", False) else "verbose" if getattr(args, "verbose", False) else "normal"
     progress.setup(level)
     try:
@@ -670,8 +704,8 @@ def _write_matrix(
     return f"written ({counts}; {since}): commit {store.FOLDER}/matrix.json and matrix.md on main, that is the approval"
 
 
-def _fix(args: argparse.Namespace) -> int:
-    """BR-42 (AD-29, D6): fix plan / fix start. Never pushes, merges or commits."""
+def _fix(args: argparse.Namespace, http: HttpClient | None = None) -> int:
+    """BR-42 (AD-29, D6): fix plan / start / dry-run / apply. Never pushes or merges; only apply commits."""
     root = store.project_root(["."])
     try:
         cfg, _ = load_config(".", root)
@@ -681,6 +715,8 @@ def _fix(args: argparse.Namespace) -> int:
     main_branch = cfg.project.main_branch
     folder = store.folder(root)
     by = store.git_user(root) or "unknown"
+    if args.fix_command in ("dry-run", "apply"):
+        return _fix_run(args, root, cfg, by, http)
     if args.fix_command == "start":
         try:
             branch, where = fix.start(root, args.vr, main_branch, by)
@@ -688,8 +724,9 @@ def _fix(args: argparse.Namespace) -> int:
             print(f"vulniproof fix start: {exc}", file=sys.stderr)
             return EXIT_ERROR
         print(f"{args.vr}: on the new branch {branch}; record in {_shown(where, root)} (not committed)")
-        print(f"Next: change the pins to the targets in {_shown(where, root)}/{fix.DEPENDENCIES}, run the tests, then "
-              "'vulniproof scan'; commit, push and open the pull request yourself.")  # fmt: skip
+        print(f"Next: 'vulniproof fix dry-run {args.vr}' on this branch (checks the targets in "
+              f"{_shown(where, root)}/{fix.DEPENDENCIES}; downloads nothing), then 'vulniproof fix apply {args.vr}' "
+              "after GO; push and open the pull request yourself.")  # fmt: skip
         return EXIT_OK
     m = dep_matrix.read(folder)
     if m is None:
@@ -723,6 +760,50 @@ def _fix(args: argparse.Namespace) -> int:
     print(f"plan written ({len(plan.fixes)} fix record(s)): commit {store.FOLDER}/{fix.FOLDER}/{fix.PLAN_JSON} and "
           f"{fix.PLAN_MD} on {main_branch}, then 'vulniproof fix start VR-###'")  # fmt: skip
     return EXIT_OK
+
+
+def _fix_run(args: argparse.Namespace, root: str, cfg: Config, by: str, http: HttpClient | None) -> int:
+    progress.setup("normal")
+    where = os.path.join(store.folder(root), fix.FOLDER, args.vr)
+    try:
+        if os.path.isdir(where) and args.fix_command == "dry-run":  # apply's record is apply.json, in its commit
+            progress.log_to(os.path.join(where, f"{args.fix_command}.log"))
+        if args.fix_command == "apply":
+            done, commit = fixrun.apply(
+                root, args.vr, by=by, tool_version=__version__, install=args.install, env_dir=args.env_dir
+            )
+            for line in done.lines:
+                LOG.info("changed %s", line)
+            for e in done.environments:
+                LOG.info("moved environment %s (restore point %s, outside the project)", e, done.restore_points[e])
+            for x in done.not_moved:
+                LOG.warning("%s", x)
+            print(f"{args.vr}: applied and committed {commit[:7]} on {done.branch}. Push it and open the pull request "
+                  "yourself: vulniproof never pushes or merges.")  # fmt: skip
+            return EXIT_OK
+        limit = cfg.project.download_limit_mb if args.download_limit_mb is None else args.download_limit_mb
+        if limit < 0:
+            LOG.error("--download-limit-mb: give 0 or more")
+            return EXIT_ERROR
+        d = fixrun.dry_run(
+            root, args.vr, http=http or HttpClient(), by=by, tool_version=__version__,
+            python_setting=cfg.project.python, test_command=cfg.project.test_command, build_env=args.build_env,
+            run_tests=args.run_tests, limit_mb=limit, env_dir=args.env_dir, keep_env=args.keep_env,
+        )  # fmt: skip
+    except fix.FixError as exc:
+        LOG.error("fix %s: %s", args.fix_command, exc)
+        return EXIT_ERROR
+    finally:
+        progress.close()
+    for p in d.places:
+        for s in p.steps:
+            print(f"{p.place}: {s.name}: {s.result}{': ' + s.note if s.note else ''}")
+    for x in d.not_run:
+        print(f"not run: {x}")
+    print(f"{args.vr}: dry run {d.verdict} ({_shown(where, root)}/{fixrun.DRY_MD})")
+    if d.verdict == "GO":
+        print(f"Next: 'vulniproof fix apply {args.vr}' on this commit (add --install to move the environment too).")
+    return EXIT_OK if d.verdict == "GO" else EXIT_POLICY
 
 
 def _matrix_after_install(root: str, cfg: Config, http: HttpClient) -> str:
@@ -995,7 +1076,9 @@ def _init(args: argparse.Namespace) -> int:
             f"Platform it runs on ({', '.join(compat.NAMED)}; empty: this machine)", answers["platform"],
             _platform_problem,
         )  # fmt: skip
-        answers["test_command"] = _ask("Command that runs the project's tests (recorded only)", answers["test_command"])
+        answers["test_command"] = _ask(
+            "Command that runs the project's tests (run only by 'fix dry-run --run-tests')", answers["test_command"]
+        )
         print("What of vulniproof/ is committed? records = readable reports, run.json, settings, matrix and decisions")
         print("  (raw JSON and logs stay here); all = everything; none = nothing (local only).")
         print("  A public repository: committed reports show which known vulnerabilities are still open.")

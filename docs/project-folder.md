@@ -27,7 +27,7 @@ guessing, and every run records the values it used.
 | Main branch | `main` | The branch that holds the baseline scan; runs on it are marked as the baseline |
 | Python the project runs on | `3.11` | `advise`: which versions fit (without it: a virtual environment's Python, else vulniproof's own) |
 | Platform it runs on | `linux-x86_64` | `advise`: which wheels exist (without it: this machine) |
-| Command that runs the tests | `pytest -q` | Recorded for people and coding agents; vulniproof never runs it |
+| Command that runs the tests | `pytest -q` | Recorded for people and coding agents; vulniproof runs it only when you ask, in `fix dry-run --run-tests` |
 | Commit choice | `records` | What of `vulniproof/` is committed (section 4) |
 | Requirement files of each environment | `.venv-hybrid`: `hybrid/requirements.txt, hybrid/requirements-dev.txt` | The dependency matrix: a package installed in that environment but in none of its files is *installed, not declared* |
 
@@ -67,7 +67,8 @@ vulniproof/
   register.md      the same, readable
   fixes/plan.json  the fix records VR-### of the open vulnerabilities, in order (`vulniproof fix plan`, on main)
   fixes/plan.md    the same, readable
-  fixes/VR-001/    one fix: fix.json (the record) + dependencies.md, written by `vulniproof fix start` on its branch
+  fixes/VR-001/    one fix: fix.json (the record) + dependencies.md, written by `vulniproof fix start` on its branch;
+                   dry-run.json / .md / .log (`fix dry-run`, GO / STOP) and apply.json (`fix apply`)
   decisions.json   accepted risks and the install guard's records
   runs/
     20261213-101530Z_scan_main_402b568/
@@ -213,11 +214,18 @@ the fix touches in the matrix). It commits nothing, and vulniproof never pushes 
 branch exists (here or on origin), the register on main shows its ids as *being fixed*. Then, on the branch:
 
 ```bash
-# change the requirement or lock file to the recommended version, rebuild the environment
-# run the project's own tests (the test_command in settings.toml)
-git commit -am "pyarrow 18.1.0 -> 23.0.1 (CVE-2026-25087)"
+vulniproof fix dry-run VR-001               # pip resolves the fixed set + re-check: GO / STOP; nothing downloaded
+vulniproof fix dry-run VR-001 --run-tests   # optional: candidate environment outside the project + your tests
+vulniproof fix apply VR-001                 # after GO: new pins in the requirement files + the final commit
 vulniproof scan
 ```
+
+The dry run never changes the project. A candidate environment (`--build-env`, `--run-tests`) is built outside
+the project, in your cache folder (or `--env-dir`), only within `download_limit_mb` (settings.toml, default
+200 MB; above it nothing is downloaded and a warning says how much is needed and how to raise it). `apply` needs
+the dry run's GO on the same commit; `--install` also moves the environment (its `pip freeze` is kept outside
+the project first). By hand instead: change the requirement or lock file to the recommended version, rebuild the
+environment, run the tests, commit.
 
 This run, on a clean tree on the fix branch, is the evidence after the fix. Compare its `scan.md` (or the
 `findings` in `run.json`) with the baseline run: the fixed findings are gone, and you check that no new ones

@@ -504,10 +504,34 @@ The arguments are pip's. `--allow-malicious` takes one name per flag, no wildcar
 ```bash
 vulniproof fix plan             # on main: fix records VR-### from the matrix, in order -> vulniproof/fixes/plan.md
 vulniproof fix start VR-001     # on main, clean tree, plan committed: branch fix/vuln-VR-001-<slug> + its folder
+vulniproof fix dry-run VR-001   # on the fix branch: pip resolves the fixed set, re-check, download size: GO / STOP
+vulniproof fix dry-run VR-001 --build-env   # also a candidate environment (outside the project) + pip check
+vulniproof fix dry-run VR-001 --run-tests   # also the project's test_command in that environment
+vulniproof fix apply VR-001     # after GO on this commit: new pins + the final commit on the fix branch
 ```
 
 One fix record per set of packages that must move together; KEV first, then severity. `start` commits nothing
 and vulniproof never pushes or merges. While a fix branch exists, the register shows its ids as *being fixed*.
+
+**Download limit.** A candidate environment can be large (torch: several GB). vulniproof builds one only when
+you ask, and only if the downloads PyPI lists add up to no more than `download_limit_mb` in `settings.toml`
+(**200 MB by default**). Above it nothing is downloaded and you see, on screen and in the dry run's log and
+record:
+
+```text
+vulniproof: warning: VR-004 dry run, .venv: a candidate environment needs about 2,400 MB of downloads
+(torch 2.5.1: 2300.0 MB, ...), above the download limit of 200 MB (BR-44). Nothing was downloaded. To allow it:
+set download_limit_mb in vulniproof/settings.toml, or run again with --download-limit-mb 2500.
+```
+
+Raise it for the whole team in `settings.toml`, or for one run with `--download-limit-mb`; `0` never builds one.
+A size PyPI does not list counts as over the limit.
+
+**Wheels only, for the project's Python.** The dry run resolves with ready-made wheels only: a package that PyPI
+has only as source would need its own setup code run to be checked, which vulniproof never does. Such a package
+is left out with a warning; if another package needs it, the dry run says STOP and names it. The Python used is
+`python` in `settings.toml`, else the environment's own, else the one vulniproof runs on: set it when the project
+runs on another Python (`python = "3.10"`), or packages built for that Python only look missing.
 Details: [project folder, step 3](project-folder.md#step-3-fix-on-a-feature-branch-the-after).
 
 ### sbom
@@ -554,7 +578,8 @@ run instead of a guess, and the same keys as below at the top level:
 main_branch = "main"         # the branch that holds the baseline scan
 python = ""                  # the Python the project runs on, e.g. "3.11" (advise; --python overrides)
 platform = ""                # where it runs, e.g. "linux-x86_64" (advise; --platform overrides)
-test_command = ""            # how the tests run: recorded for people and coding agents, never run
+test_command = ""            # how the tests run; vulniproof runs it only in `fix dry-run --run-tests`
+download_limit_mb = 200      # most a fix dry run downloads for a candidate environment (0: never build one)
 
 [store]
 commit = "records"           # records | all | none: what of vulniproof/ is committed

@@ -124,7 +124,12 @@ class Project(BaseModel):
     main_branch: str = Field("main", description="the branch that holds the baseline scan")
     python: str = Field("", description="the Python the project runs on, e.g. 3.11; empty: a venv's, else our own")
     platform: str = Field("", description="where the project runs, e.g. linux-x86_64; empty: this machine")
-    test_command: str = Field("", description="how the project's tests run (recorded, never run by vulniproof)")
+    test_command: str = Field(
+        "", description="how the project's tests run; vulniproof runs it only in `fix dry-run --run-tests` (Q11)"
+    )
+    download_limit_mb: int = Field(
+        200, ge=0, description="most a fix dry run may download for a candidate environment, MB; 0: never (BR-44)"
+    )
 
     @field_validator("python")
     @classmethod

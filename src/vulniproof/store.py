@@ -261,6 +261,7 @@ def settings_text(
     python: str = "",
     platform: str = "",
     test_command: str = "",
+    download_limit_mb: int = 200,
     commit: str = "records",
     automatic: bool = False,
     environments: dict[str, list[str]] | None = None,
@@ -284,8 +285,12 @@ main_branch = {_toml(main_branch)}
 python = {_toml(python)}
 # where it runs: linux-x86_64, linux-aarch64, windows-x86_64, macos-arm64 ... ("": this machine)
 platform = {_toml(platform)}
-# how the project's tests run: recorded for people and coding agents, never run by vulniproof
+# how the project's tests run: recorded for people and coding agents; vulniproof runs it only when
+# you ask, in `vulniproof fix dry-run VR-### --run-tests` (inside the candidate environment)
 test_command = {_toml(test_command)}
+# most a fix dry run may download to build a candidate environment, in MB (0: never build one).
+# Above it nothing is downloaded and a warning says how much is needed; --download-limit-mb for one run
+download_limit_mb = {download_limit_mb}
 
 [store]
 # records: readable reports + run.json committed, raw JSON and logs not | all | none

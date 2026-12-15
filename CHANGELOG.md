@@ -42,6 +42,28 @@ and versions follow [Semantic Versioning](https://semver.org/).
   creates the branch `fix/vuln-VR-###-<slug>` and `vulniproof/fixes/VR-###/` with `fix.json` (schema
   `vulniproof-fix/v1`) and `dependencies.md`; it commits nothing, never pushes or merges. The register shows the
   ids of a record as *being fixed* while its branch exists (local or origin).
+- `vulniproof fix dry-run VR-###` and `vulniproof fix apply VR-###`: on the record's branch, the dry run takes every
+  place of the record (environment or requirement file) as the matrix records it with the targets applied, lets
+  pip resolve it (`--dry-run --report`, wheels only, the place's Python; a package with no wheel is left out and
+  named), re-checks the resolved set (the record's ids must be gone, no id the project did not have before) and
+  shows the download size from PyPI: **GO** or **STOP**, in `vulniproof/fixes/VR-###/dry-run.json` (schema
+  `vulniproof-fix-dry-run/v1`) + `dry-run.md` + `dry-run.log`, bound to the commit. Nothing is downloaded and the
+  project is not changed. `--build-env` also builds a virtual environment outside the project (the user's cache
+  folder, or `--env-dir`; removed afterwards unless `--keep-env`), installs the resolved set with hashes and runs
+  `pip check`; `--run-tests` also runs the project's `test_command` in it. A candidate environment is built only
+  within the download limit: `download_limit_mb` in `settings.toml` (default 200 MB, `init` writes it) or
+  `--download-limit-mb` for one run, `0` = never; above it (or when PyPI lists no size) nothing is downloaded and
+  a warning on screen, in the log and in the record says how much is needed and how to raise the limit. `apply`
+  needs a GO on the same commit: it rewrites `name==old` to `name==new` in the record's requirement files (a
+  package the file does not declare gets a pin line; any other form stops it before a change), moves an
+  environment only with `--install` (its `pip freeze` is kept outside the project first, the restore point),
+  writes `apply.json` (schema `vulniproof-fix-apply/v1`) and makes the final commit on the fix branch. It never
+  pushes or merges.
+
+### Changed
+
+- `test_command` in `settings.toml` is run by vulniproof only when asked, in `fix dry-run --run-tests` (it was
+  recorded only).
 - A feature branch is checked against the dependency matrix on main: every `scan` / `advise` of the whole
   project off main compares the branch with `vulniproof/matrix.json` as committed on main (`origin/<main>`,
   else the local branch) and says *not compatible* (with each reason: a package moved outside a range another
