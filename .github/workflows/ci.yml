@@ -295,4 +295,5 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then exit 1; fi
+          # only these two count: a job no runner took ends as "abandoned", not as a failure
+          if echo "$RESULTS" | grep '"' | grep -Evq '"(success|skipped)"'; then exit 1; fi
