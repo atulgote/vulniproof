@@ -127,9 +127,14 @@ class FakePip:
         lines = Path(cmd[cmd.index("-r") + 1]).read_text(encoding="utf-8").split()
         self.sets.append(lines)
         if self.fails(lines):
-            return 1, (
-                "ERROR: Cannot install lib==1.2 because these package versions have conflicting dependencies.\n"
-                "The conflict is caused by:\n    app 2.0 depends on lib<1.2\n"
+            # as pip 26: what clashes is information, so not printed with --quiet
+            causes = (
+                "Collecting lib==1.2 (from -r C:\\Temp\\set.txt (line 2))\n\nThe conflict is caused by:\n"
+                "    The user requested lib==1.2\n    app 2.0 depends on lib<1.2\n\nTo fix this you could try to:\n"
+            )
+            return 1, ("" if "--quiet" in cmd else causes) + (
+                "ERROR: Cannot install -r C:\\Temp\\set.txt (line 1) and lib==1.2 because these package versions have "
+                "conflicting dependencies.\nERROR: ResolutionImpossible: for help visit https://pip.pypa.io/\n"
             )
         names = [re.split(r"[=<>]", line)[0] for line in lines]
         report = {"install": [{"metadata": {"name": n, "version": "x"}} for n in names]}
@@ -287,6 +292,26 @@ def test_blocked_when_no_release_of_the_package_that_needs_it_accepts_it() -> No
     assert a.skipped[1].reason == "refused by app 2.0 (lib<1.2); none of the next 1 app releases accepts lib 1.2"
 
 
+def test_in_a_requirement_file_a_pinned_package_that_needs_it_moves_with_it() -> None:
+    """VerifyVision-Pro 2026-12-15: requirements.txt only, torchvision 0.15.2 pins torch ==2.0.1. Without an
+    environment the pins' own requirements come from PyPI, so the dependent moves too."""
+    world = World().release("lib", "1.0").release("lib", "1.1")
+    world.release("app", "2.0", requires=("lib==1.0",)).release("app", "2.1", requires=("lib==1.1",))
+    a = recommend(world, where({"lib": "1.0", "app": "2.0"}, graph=False), vuln("lib", "1.0", ["1.1"]))
+    assert a.recommended == "1.1"
+    assert a.also_move == [AlsoMove(package="app", version="2.0", to="2.1", reason="app 2.0 accepts only lib==1.0")]
+
+
+def test_a_dependent_many_releases_behind_is_still_found() -> None:
+    """Each app release pins one lib release; the one that accepts lib 1.1 is 40 releases on."""
+    world = World().release("lib", "1.0").release("lib", "1.1").release("app", "2.0", requires=("lib==1.0",))
+    for i in range(1, 40):
+        world.release("app", f"2.{i}", requires=("lib==1.0",))
+    world.release("app", "2.40", requires=("lib==1.1",))
+    a = recommend(world, where({"lib": "1.0", "app": "2.0"}, graph=False), vuln("lib", "1.0", ["1.1"]))
+    assert [(m.package, m.to) for m in a.also_move] == [("app", "2.40")]
+
+
 def test_what_it_needs_itself_moves_too() -> None:
     world = World().release("lib", "1.0").release("lib", "1.1", requires=("dep>=2",))
     world.release("dep", "1.5").release("dep", "2.0").release("dep", "2.1")
@@ -422,7 +447,7 @@ def test_proof_finds_which_change_does_not_resolve() -> None:
     bad, good = rec("lib", "1.0", "1.2"), rec("zed", "1.0", "1.1")
     pip = FakePip(fails=lambda lines: "lib==1.2" in lines)
     advise.prove(w, [bad, good], world.facts(), pip)
-    assert bad.proof == "no" and "Cannot install lib==1.2" in bad.proof_note
+    assert bad.proof == "no" and bad.proof_note == "conflict: the set asks for lib==1.2 | app 2.0 depends on lib<1.2"
     assert good.proof == "yes" and good.proof_note.startswith("installs with the rest as installed")
     assert len(pip.cmds) == 4  # whole set, as installed, each change alone
 

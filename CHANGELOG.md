@@ -3,11 +3,128 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.0 (2026-12-16)
 
-Nothing yet.
+The dependency matrix, the vulnerability register and fix records, from plan to verify and restore. It also fixes a
+security fault of 0.1.0: please upgrade.
 
-## 0.1.0 (date set when the maintainer tags it)
+### Security
+
+- A file in the scanned project could run as code. vulniproof starts pip for `advise`'s proof and for `install`;
+  started from the project's folder, Python looked for pip in that folder first. 0.1.0 is affected. pip is now always
+  started with Python's `-P` option, which leaves the current folder out.
+
+### Added
+
+- The dependency matrix, generated: every `scan` / `advise` of the whole project on the main branch writes
+  `vulniproof/matrix.json` (schema `vulniproof-matrix/v1`) and `vulniproof/matrix.md`. Every package by
+  environment and requirement file, flagged *declared*, *pulled in* (a declared package needs it), *environment
+  tooling* (pip, setuptools, wheel), *on its own* (nothing declared needs it) or *not installed*; pins that
+  differ from what is installed; every tie with its range and whether it holds (installed metadata, offline; PyPI
+  for packages only in requirement files); move-together groups (tight ties, `advise`'s also-move sets, the team
+  rules in `matrix.toml`); a header with git user, branch, commit, date, version and content hash. Committing it
+  on main is its approval. A feature branch never changes it; a scan with the same content does not rewrite it.
+  `run.json` records what the run did with it (`matrix`). When it is written again it lists what changed since the
+  matrix on file, with that matrix's date and commit: packages added or removed, versions and pins changed, newly
+  *on its own*, other flag changes, ties added or removed, ties that no longer hold, groups added, removed
+  or changed (`changes` in matrix.json, a section in matrix.md, on screen, in the run note).
+- The dependency matrix lays down, for every vulnerable package in every place, what its fix moves (`impacts`,
+  section 5 of `matrix.md`): the open ids, the group, the safe target (`advise`'s smallest safe step, else OSV's
+  fixed version, not checked), what moves with it, pip's proof, what the fix touches in the matrix (ties, pins,
+  group members) and a readiness. A scan keeps the last `advise` result while the version is the same. The
+  change list adds *vulnerability added*, *vulnerability closed* and *impact changed*. An install on main checks
+  the advisories again before it updates the matrix.
+- The vulnerability register: the same runs on main that write the matrix write `vulniproof/register.json`
+  (schema `vulniproof-register/v1`) and `vulniproof/register.md`: every vulnerability id ever found on main, one
+  status at a time: *open*, *being fixed* (a fix record VR-### is under way), *accepted risk* (an exception
+  covers it in every place it is open) or *fixed* (gone from a run of a clean tree on main, with the last run
+  that found it and the run that no longer does as evidence). Found again after a fix: *reopened*. A run with
+  uncommitted changes never marks an id fixed. One id under another name stays one entry. Each id keeps its
+  history of status changes. The same content is not rewritten. `run.json` records what the run did with it
+  (`register`).
+- `vulniproof fix plan` and `vulniproof fix start VR-###` (the first part of fix branches): `plan` groups the
+  open vulnerabilities of the matrix on main into fix records `VR-###`, one per set of packages that must move
+  together (matrix group, also-move pair, the same package in another place), ordered KEV, severity, number of
+  ids, packages in fix order (a package another one needs first); accepted risks are left out and named; a record
+  keeps its number while it covers the same packages. Written as `vulniproof/fixes/plan.json` (schema
+  `vulniproof-fix-plan/v1`) + `plan.md`, on main only, offline. `start` (on main, clean tree, plan committed)
+  creates the branch `fix/vuln-VR-###-<slug>` and `vulniproof/fixes/VR-###/` with `fix.json` (schema
+  `vulniproof-fix/v1`) and `dependencies.md`; it commits nothing, never pushes or merges. The register shows the
+  ids of a record as *being fixed* while its branch exists (local or origin).
+- `vulniproof fix dry-run VR-###` and `vulniproof fix apply VR-###`: on the record's branch, the dry run takes every
+  place of the record (environment or requirement file) as the matrix records it with the targets applied, lets
+  pip resolve it (`--dry-run --report`, wheels only, the place's Python; a requirement file for the `platform` in
+  `settings.toml`, an environment for this machine; a package with no wheel is left out and named), re-checks the resolved set (the record's ids must be gone, no id the project did not have before; for a
+  requirement file, an id in a package it does not name is compared with the file as it is now, and named) and
+  shows the download size from PyPI: **GO** or **STOP**, in `vulniproof/fixes/VR-###/dry-run.json` (schema
+  `vulniproof-fix-dry-run/v1`) + `dry-run.md` + `dry-run.log`, bound to the commit. Nothing is downloaded and the
+  project is not changed. `--build-env` also builds a virtual environment outside the project (the user's cache
+  folder, or `--env-dir`; removed afterwards unless `--keep-env`), installs the resolved set with hashes and runs
+  `pip check`; `--run-tests` also runs the project's `test_command` in it. A candidate environment is built only
+  within the download limit: `download_limit_mb` in `settings.toml` (default 200 MB, `init` writes it) or
+  `--download-limit-mb` for one run, `0` = never; above it (or when PyPI lists no size) nothing is downloaded and
+  a warning on screen, in the log and in the record says how much is needed and how to raise the limit. `apply`
+  needs a GO on the same commit: in the record's requirement files it moves a pin (`name==old` to `name==new`) and
+  raises the lower limit of a range (`name>=old,<3` to `name>=new,<3`); a package the file does not declare gets a pin
+  line. What it cannot change is already a STOP in the dry run, with what to do by hand: a range that does not allow
+  the fixed version, a file with hashes, `pyproject.toml`, a lock file. It moves an
+  environment only with `--install` (its `pip freeze` is kept outside the project first, the restore point),
+  writes `apply.json` (schema `vulniproof-fix-apply/v1`) and `rollback.md` (the commit the fix started from, the
+  pins before and after, the restore points, how to undo it) and makes the final commit on the fix branch. It
+  never pushes or merges.
+- `vulniproof fix verify VR-###` and `vulniproof fix restore VR-###`: on main after the fix is merged, `verify`
+  checks that the fix commit is in main's history, runs a full scan (the register marks the ids *fixed*) and says
+  **KEEP** (the record's ids are gone from the packages it moved, no new id there) or **ROLLBACK recommended**,
+  naming each id; an id left only in an environment the fix did not move, and new ids in other packages, are
+  named but not counted. Written as `verify.json` (schema `vulniproof-fix-verify/v1`) + `verify.md`; nothing is
+  committed. `restore` creates `revert/vuln-VR-###` with a `git revert` of the fix's merge commit (or of the fix
+  commit after a fast-forward, rebase or squash), keeps the record folder as evidence, writes `restore.json`
+  (schema `vulniproof-fix-restore/v1`) and commits; a revert that does not apply cleanly changes nothing.
+  `--install` also puts a moved environment back from its restore point. No git tags; never pushes or merges.
+
+### Fixed
+
+- `advise` on a requirement file without an environment now checks what needs the package too: each pinned
+  package's own requirements come from PyPI (as the dependency matrix reads its ties). A package that pins the
+  vulnerable one exactly moves with it (VerifyVision-Pro, 0.1.0 install test 2026-12-15: torch 2.0.1 -> 2.13.0 now
+  names torchvision 0.15.2 -> 0.28.0, and pip proves the set; before, the proof failed with only a temporary file's
+  line number as the reason). The search for such a version reads up to 80 releases, stopping at the first that fits.
+- `advise` on screen: the pip proof line says how many recommended versions install with the rest and names each
+  one that does not (it was `proof by pip: no, yes`).
+- When pip cannot resolve a set, `advise` says which requirements clash (`conflict: torchvision 0.15.2 depends on
+  torch==2.0.1 | ...`). 0.1.0 ran pip with `--quiet`, which leaves exactly those lines out, so the reason named only
+  lines of a temporary file.
+- `advise`'s proof for another platform or Python than this machine's: pip read the conditions of a requirement
+  (`pywin32; platform_system == "Windows"`) for the machine it ran on, so a set for Linux planned on Windows asked for
+  Windows-only packages and the proof said *not known*. pip now gets the target's values.
+- `docs/guide.md` is stored with LF line endings again, like every other text file.
+
+### Changed
+
+- **Upgrade the whole team together.** 0.2.0 reads a 0.1.0 `settings.toml`, but 0.1.0 refuses one that 0.2.0
+  wrote with an `[environments]` section (the requirement files of each environment, for the matrix). The new
+  files (`matrix.json`, `register.json`, `fixes/plan.json`, `fix.json`, `dry-run.json`, `apply.json`,
+  `verify.json`, `restore.json`) are public formats from this version: their schemas ship in the package
+  (`vulniproof/schemas/*-v1.schema.json`); fields are only ever added, a change that is not an addition gets `/v2`.
+- `test_command` in `settings.toml` is run by vulniproof only when asked, in `fix dry-run --run-tests` (it was
+  recorded only).
+- A feature branch is checked against the dependency matrix on main: every `scan` / `advise` of the whole
+  project off main compares the branch with `vulniproof/matrix.json` as committed on main (`origin/<main>`,
+  else the local branch) and says *not compatible* (with each reason: a package moved outside a range another
+  one needs, a tie that no longer holds), *compatible, with warnings* or *compatible*. Saved in `run.json`
+  (`branch_check`), shown with `--no-store` too. `--fail-incompatible` exits 1 when not compatible, for
+  pre-commit and CI (recipes in the guide).
+- `install` checks the resolved set against the dependency matrix before installing, for the environment it
+  installs into: what it adds and moves, and each conflict with advice: an installed package that needs a moved
+  one inside a range the install leaves (both named, with the range), a requirement-file pin it moves away from,
+  a move-together group it splits. Advice only, the install goes ahead. On the main branch the matrix is
+  updated after the install, with its change list.
+- `init` asks which requirement files belong to each virtual environment (or `--pair ENV=FILE[,FILE]`) and keeps
+  the answer in `settings.toml` `[environments]`. The coming dependency matrix uses it to mark a package installed
+  in an environment but in none of its files as *installed, not declared*. An environment not named is checked
+  against every requirement file. `init --force` keeps the pairing unless it is given again.
+
+## 0.1.0 (2026-12-15)
 
 The first full release: everything in 0.1.0rc1, rc2 and rc3 below, plus these fixes from testing on other
 projects (the rc3 install test, the T1 rerun and a public data-science repository, T2).

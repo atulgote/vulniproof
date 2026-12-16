@@ -1,0 +1,1 @@
+{"info": {"name": "Jinja2", "requires_dist": ["MarkupSafe (>=0.23)", "Babel (>=0.8); extra == 'i18n'"], "version": "2.10"}}

@@ -1,0 +1,115 @@
+{
+  "description": "vulniproof/fixes/VR-###/verify.json.",
+  "properties": {
+    "at": {
+      "title": "At",
+      "type": "string"
+    },
+    "branch": {
+      "description": "the main branch",
+      "title": "Branch",
+      "type": "string"
+    },
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "closed": {
+      "description": "the record's ids no longer found",
+      "items": {
+        "type": "string"
+      },
+      "title": "Closed",
+      "type": "array"
+    },
+    "commit": {
+      "description": "the main commit the scan ran on",
+      "title": "Commit",
+      "type": "string"
+    },
+    "fix_commit": {
+      "description": "the commit that added apply.json (the fix)",
+      "title": "Fix Commit",
+      "type": "string"
+    },
+    "left_in_environments": {
+      "description": "still found only in environments the fix did not move (not counted)",
+      "items": {
+        "type": "string"
+      },
+      "title": "Left In Environments",
+      "type": "array"
+    },
+    "new_elsewhere": {
+      "description": "ids new in other packages (not counted)",
+      "items": {
+        "type": "string"
+      },
+      "title": "New Elsewhere",
+      "type": "array"
+    },
+    "new_in_moved": {
+      "description": "ids new in the packages the fix moved",
+      "items": {
+        "type": "string"
+      },
+      "title": "New In Moved",
+      "type": "array"
+    },
+    "reasons": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    },
+    "run": {
+      "description": "the scan run folder (vulniproof/runs/<name>)",
+      "title": "Run",
+      "type": "string"
+    },
+    "schema": {
+      "const": "vulniproof-fix-verify/v1",
+      "default": "vulniproof-fix-verify/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "still_open": {
+      "description": "'ID (package version in place)'",
+      "items": {
+        "type": "string"
+      },
+      "title": "Still Open",
+      "type": "array"
+    },
+    "tool_version": {
+      "title": "Tool Version",
+      "type": "string"
+    },
+    "verdict": {
+      "enum": [
+        "KEEP",
+        "ROLLBACK"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "vr": {
+      "title": "Vr",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vr",
+    "by",
+    "at",
+    "tool_version",
+    "branch",
+    "commit",
+    "fix_commit",
+    "run",
+    "verdict"
+  ],
+  "title": "Verified",
+  "type": "object"
+}

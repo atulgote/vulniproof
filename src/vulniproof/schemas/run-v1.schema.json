@@ -1,5 +1,106 @@
 {
   "$defs": {
+    "BranchCheck": {
+      "description": "A branch's dependencies against the matrix committed on main. Recorded in the branch's run (run.json).",
+      "properties": {
+        "against": {
+          "description": "the matrix compared with: git ref, its commit, and the matrix's date",
+          "title": "Against",
+          "type": "string"
+        },
+        "changes": {
+          "description": "what the branch changes against main",
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "reasons": {
+          "description": "why not compatible: a tie the branch breaks",
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "verdict": {
+          "enum": [
+            "compatible",
+            "compatible, with warnings",
+            "not compatible"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "warnings": {
+          "description": "worth a look, not a conflict",
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "verdict",
+        "against"
+      ],
+      "title": "BranchCheck",
+      "type": "object"
+    },
+    "Change": {
+      "description": "One difference between the matrix on file and this one (BR-11).",
+      "properties": {
+        "after": {
+          "default": "",
+          "title": "After",
+          "type": "string"
+        },
+        "before": {
+          "default": "",
+          "title": "Before",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "added",
+            "removed",
+            "version changed",
+            "newly on its own",
+            "flag changed",
+            "tie added",
+            "tie removed",
+            "tie no longer holds",
+            "group added",
+            "group removed",
+            "group changed",
+            "vulnerability added",
+            "vulnerability closed",
+            "impact changed"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "package": {
+          "description": "the package; for a tie: 'package -> requires'; for a group: its name",
+          "title": "Package",
+          "type": "string"
+        },
+        "where": {
+          "description": "the environment or requirement file; for a group: its places",
+          "title": "Where",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "package",
+        "where"
+      ],
+      "title": "Change",
+      "type": "object"
+    },
     "GitFacts": {
       "additionalProperties": false,
       "properties": {
@@ -169,7 +270,6 @@
       "type": "object"
     }
   },
-  "$id": "https://github.com/atulgote/vulniproof/schemas/run-v1.schema.json",
   "additionalProperties": false,
   "description": "One run in the project folder (schema vulniproof-run/v1): enough for a person or a program to tell what was\nscanned, on which commit, with which values, and what was found, without the raw reports.",
   "properties": {
@@ -180,6 +280,18 @@
       },
       "title": "Arguments",
       "type": "array"
+    },
+    "branch_check": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BranchCheck"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "off the main branch: this branch's dependencies against the matrix on main (BR-16)"
     },
     "command": {
       "title": "Command",
@@ -231,10 +343,36 @@
     "ground_truth": {
       "$ref": "#/$defs/GroundTruth"
     },
+    "matrix": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "what this run did with vulniproof/matrix.json: written, unchanged, or not written and why",
+      "title": "Matrix"
+    },
     "project": {
       "description": "the project folder's name",
       "title": "Project",
       "type": "string"
+    },
+    "register": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "what this run did with vulniproof/register.json: written, unchanged, or why not (BR-21)",
+      "title": "Register"
     },
     "reports": {
       "description": "files of this run, in its folder",
@@ -275,6 +413,6 @@
     "exit_code",
     "counts"
   ],
-  "title": "vulniproof run record (vulniproof/runs/*/run.json), schema vulniproof-run/v1",
+  "title": "RunRecord",
   "type": "object"
 }

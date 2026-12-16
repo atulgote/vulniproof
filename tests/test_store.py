@@ -42,13 +42,22 @@ def make_repo(path: Path, files: dict[str, str]) -> Path:
         (path / name).parent.mkdir(parents=True, exist_ok=True)
         (path / name).write_text(text, encoding="utf-8")
     git(path, "init", "-q")
+    git(path, "config", "user.name", "Test")  # vulniproof's own commits (fix apply / restore) need one, as on any
+    git(path, "config", "user.email", "test@example.invalid")  # user's machine; a CI runner has none
     git(path, "add", ".")
     git(path, "commit", "-q", "-m", "first")
     return path
 
 
 def runs(root: Path) -> list[Path]:
-    return sorted((root / "vulniproof" / "runs").iterdir())
+    """Oldest first. Two runs in the same second sort by commit in their names, so the time run.json was written
+    decides between them (a fast machine makes such pairs)."""
+
+    def when(p: Path) -> tuple[str, int]:
+        rec = p / "run.json"
+        return p.name[:16], rec.stat().st_mtime_ns if rec.exists() else 0
+
+    return sorted((root / "vulniproof" / "runs").iterdir(), key=when)
 
 
 def record(run: Path) -> RunRecord:
@@ -62,7 +71,10 @@ def test_scan_saves_the_run_in_the_project_folder(saving: None, http: HttpClient
     code = main(["scan", str(proj), "--no-ai", "--fail-on", "none", "-q"], http=http)
     assert code == 0
     folder = proj / "vulniproof"
-    assert {p.name for p in folder.iterdir()} == {"README.md", ".gitignore", "settings.toml", "runs"}
+    assert {p.name for p in folder.iterdir()} == {
+        "README.md", ".gitignore", "settings.toml", "runs", "matrix.json", "matrix.md",
+        "register.json", "register.md",
+    }  # fmt: skip
     assert store.AUTO_MARK in (folder / "settings.toml").read_text(encoding="utf-8")
     [run] = runs(proj)
     assert run.name.endswith("_scan_no-git") or "_scan_" in run.name
@@ -71,6 +83,7 @@ def test_scan_saves_the_run_in_the_project_folder(saving: None, http: HttpClient
     assert rec.schema_ == "vulniproof-run/v1" and rec.command == "scan" and rec.exit_code == 0
     assert rec.project == "app" and rec.counts["high"] >= 1 and any(f.package == "requests" for f in rec.findings)
     assert rec.reports == ["run.json", "scan.json", "scan.md", "vulniproof.log"]
+    assert rec.matrix and rec.matrix.startswith("written")  # not a git work tree: nothing to tell main from a branch
     # inside the project: relative; outside: only the name (not json.dumps: on Windows it doubles the backslashes)
     assert not [a for a in rec.arguments if str(tmp_path) in a]
     assert ScanResult.model_validate_json((run / "scan.json").read_text(encoding="utf-8")).findings
@@ -296,3 +309,65 @@ def test_markdown_code_span_shows_a_windows_path_as_written() -> None:
     assert r"Scanned: `C:\Projects\app`" in text and "&#92;" not in text
     res.root = "a`b"
     assert "Scanned: ``a`b``" in markdown.render(res)
+
+
+def _fake_venv(path: Path) -> None:
+    (path / "Lib" / "site-packages").mkdir(parents=True)
+    (path / "pyvenv.cfg").write_text("home = x\nversion = 3.12.6\n", encoding="utf-8")
+
+
+def test_init_pairs_environments_with_their_requirement_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """BR-15: which requirement files belong to which environment, asked once and kept in settings.toml."""
+    _fake_venv(tmp_path / ".venv")
+    _fake_venv(tmp_path / ".venv-hybrid")
+    (tmp_path / "hybrid").mkdir()
+    for name in ("requirements.txt", "hybrid/requirements.txt", "hybrid/requirements-dev.txt"):
+        (tmp_path / name).write_text("requests==2.32.5\n", encoding="utf-8")
+    pair = ".venv-hybrid=hybrid/requirements.txt,hybrid\\requirements-dev.txt"
+    assert main(["init", str(tmp_path), "--yes", "--pair", pair]) == 0
+    out = capsys.readouterr().out
+    assert ".venv-hybrid: hybrid/requirements-dev.txt, hybrid/requirements.txt" in out
+    assert "checked against every requirement file: .venv" in out
+    from vulniproof.config import load
+
+    cfg, _ = load(str(tmp_path))
+    assert cfg.environments == {".venv-hybrid": ["hybrid/requirements-dev.txt", "hybrid/requirements.txt"]}
+    # --force keeps the pairing unless it is given again
+    assert main(["init", str(tmp_path), "--yes", "--force", "--pair", ".venv=requirements.txt"]) == 0
+    assert load(str(tmp_path))[0].environments == {
+        ".venv": ["requirements.txt"],
+        ".venv-hybrid": ["hybrid/requirements-dev.txt", "hybrid/requirements.txt"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("pair", "says"),
+    [
+        (".venv=nope.txt", "no file nope.txt"),
+        (".venv-x=requirements.txt", "no environment .venv-x"),
+        ("=r.txt", "ENV=FILE"),
+    ],
+)
+def test_init_refuses_a_pairing_that_is_not_in_the_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], pair: str, says: str
+) -> None:
+    _fake_venv(tmp_path / ".venv")
+    (tmp_path / "requirements.txt").write_text("requests==2.32.5\n", encoding="utf-8")
+    assert main(["init", str(tmp_path), "--yes", "--pair", pair]) == 2
+    assert says in capsys.readouterr().err
+    assert not (tmp_path / "vulniproof" / "settings.toml").exists()
+
+
+def test_init_asks_for_the_pairing_on_a_terminal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_venv(tmp_path / ".venv")
+    (tmp_path / "requirements.txt").write_text("requests==2.32.5\n", encoding="utf-8")
+    (tmp_path / "requirements-dev.txt").write_text("pytest==8.4.2\n", encoding="utf-8")
+    answers = iter(["", "", "", "", "", "9, 2", "1, 2"])  # 9 is out of range: asked again
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _q: next(answers))
+    assert main(["init", str(tmp_path)]) == 0
+    from vulniproof.config import load
+
+    assert load(str(tmp_path))[0].environments == {".venv": ["requirements-dev.txt", "requirements.txt"]}

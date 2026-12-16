@@ -1,0 +1,85 @@
+{
+  "description": "vulniproof/fixes/VR-###/apply.json.",
+  "properties": {
+    "at": {
+      "title": "At",
+      "type": "string"
+    },
+    "branch": {
+      "title": "Branch",
+      "type": "string"
+    },
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "dry_run_commit": {
+      "title": "Dry Run Commit",
+      "type": "string"
+    },
+    "environments": {
+      "description": "environments moved (--install)",
+      "items": {
+        "type": "string"
+      },
+      "title": "Environments",
+      "type": "array"
+    },
+    "files": {
+      "description": "requirement files changed",
+      "items": {
+        "type": "string"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "lines": {
+      "description": "'file: old line -> new line'",
+      "items": {
+        "type": "string"
+      },
+      "title": "Lines",
+      "type": "array"
+    },
+    "not_moved": {
+      "description": "environments left as they were, and why",
+      "items": {
+        "type": "string"
+      },
+      "title": "Not Moved",
+      "type": "array"
+    },
+    "restore_points": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "environment -> file name of its pip freeze, kept outside the project",
+      "title": "Restore Points",
+      "type": "object"
+    },
+    "schema": {
+      "const": "vulniproof-fix-apply/v1",
+      "default": "vulniproof-fix-apply/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "tool_version": {
+      "title": "Tool Version",
+      "type": "string"
+    },
+    "vr": {
+      "title": "Vr",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vr",
+    "branch",
+    "dry_run_commit",
+    "by",
+    "at",
+    "tool_version"
+  ],
+  "title": "Applied",
+  "type": "object"
+}

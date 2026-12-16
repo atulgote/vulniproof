@@ -1,0 +1,243 @@
+{
+  "$defs": {
+    "PlaceRun": {
+      "properties": {
+        "biggest": {
+          "description": "the largest downloads, 'name version: N MB'",
+          "items": {
+            "type": "string"
+          },
+          "title": "Biggest",
+          "type": "array"
+        },
+        "candidate": {
+          "description": "the resolved set, 'name==version'",
+          "items": {
+            "type": "string"
+          },
+          "title": "Candidate",
+          "type": "array"
+        },
+        "changes": {
+          "description": "'package old -> new' of this record in this place",
+          "items": {
+            "type": "string"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "download_mb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "total download in MB; None: a size is not listed",
+          "title": "Download Mb"
+        },
+        "hashes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "name -> sha256 of the file pip chose",
+          "title": "Hashes",
+          "type": "object"
+        },
+        "ids_left": {
+          "description": "the record's ids still found after the fix",
+          "items": {
+            "type": "string"
+          },
+          "title": "Ids Left",
+          "type": "array"
+        },
+        "indirect_ids": {
+          "description": "requirement file: ids of packages it does not name, found with the fix and without it: not new",
+          "items": {
+            "type": "string"
+          },
+          "title": "Indirect Ids",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "environment",
+            "requirement file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "new_ids": {
+          "description": "ids the candidate has that were not open here",
+          "items": {
+            "type": "string"
+          },
+          "title": "New Ids",
+          "type": "array"
+        },
+        "place": {
+          "description": "the environment or requirement file, relative, '/' separators",
+          "title": "Place",
+          "type": "string"
+        },
+        "platform": {
+          "default": "",
+          "description": "the platform the set was resolved for; an environment: this machine",
+          "title": "Platform",
+          "type": "string"
+        },
+        "python": {
+          "description": "the Python the set was resolved for",
+          "title": "Python",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "place",
+        "kind",
+        "python",
+        "changes"
+      ],
+      "title": "PlaceRun",
+      "type": "object"
+    },
+    "Step": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "pass",
+            "stop",
+            "not run"
+          ],
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "result"
+      ],
+      "title": "Step",
+      "type": "object"
+    }
+  },
+  "description": "vulniproof/fixes/VR-###/dry-run.json.",
+  "properties": {
+    "at": {
+      "title": "At",
+      "type": "string"
+    },
+    "branch": {
+      "title": "Branch",
+      "type": "string"
+    },
+    "build_env": {
+      "title": "Build Env",
+      "type": "boolean"
+    },
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "commit": {
+      "description": "the commit the dry run ran on; apply needs the same",
+      "title": "Commit",
+      "type": "string"
+    },
+    "download_limit_mb": {
+      "title": "Download Limit Mb",
+      "type": "integer"
+    },
+    "not_run": {
+      "description": "steps not run and how to ask for them",
+      "items": {
+        "type": "string"
+      },
+      "title": "Not Run",
+      "type": "array"
+    },
+    "places": {
+      "items": {
+        "$ref": "#/$defs/PlaceRun"
+      },
+      "title": "Places",
+      "type": "array"
+    },
+    "reasons": {
+      "description": "why STOP",
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    },
+    "run_tests": {
+      "title": "Run Tests",
+      "type": "boolean"
+    },
+    "schema": {
+      "const": "vulniproof-fix-dry-run/v1",
+      "default": "vulniproof-fix-dry-run/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "tool_version": {
+      "title": "Tool Version",
+      "type": "string"
+    },
+    "verdict": {
+      "enum": [
+        "GO",
+        "STOP"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "vr": {
+      "title": "Vr",
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "vr",
+    "branch",
+    "commit",
+    "by",
+    "at",
+    "tool_version",
+    "build_env",
+    "run_tests",
+    "download_limit_mb",
+    "places",
+    "verdict"
+  ],
+  "title": "DryRun",
+  "type": "object"
+}

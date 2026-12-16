@@ -1,6 +1,6 @@
 # vulniproof user guide
 
-This guide covers version 0.1.0. It is arranged by where you are: no project yet, a new project, adding a
+This guide covers version 0.2.0. It is arranged by where you are: no project yet, a new project, adding a
 library, or an older project that has never been checked. The [command reference](#commands),
 [settings](#settings), [CI](#ci) and [pre-commit](#pre-commit) recipes follow.
 
@@ -67,6 +67,22 @@ package. Give a version: `vulniproof check requests` is read as a file name.
    installs exactly the versions it checked. It **never refuses a package for a vulnerability**: that is your
    decision. It refuses a package reported **malicious** (exit 3) unless you name it with
    `--allow-malicious <name>`.
+
+   When the project has a dependency matrix (`vulniproof/matrix.json`), `install` also checks the resolved set
+   against it before installing, for the environment it installs into: what it adds and moves, and every
+   **conflict**: an installed package that needs a moved one inside a range the install leaves (both packages
+   are named, with the range), a requirement-file pin it moves away from, a move-together group it splits. Each
+   conflict comes with advice (keep the package inside the range, or move the other one too). It is advice
+   only: the install goes ahead. On the main branch the matrix is then updated, with its change list.
+
+   ```text
+   vulniproof: dependency matrix check (vulniproof/matrix.json, environment .venv):
+     adds 1: six 1.17.0
+     moves 1: numpy 2.1.3 -> 2.2.0
+     CONFLICT (tie): numpy -> 2.2.0: scipy 1.11.0 (installed) needs numpy `<2.2,>=1.21`
+       advice: keep numpy inside `<2.2,>=1.21` (add "numpy<2.2,>=1.21" to the install), or move scipy to a version that accepts numpy 2.2.0
+     1 conflict(s) with the matrix: advice only, the install goes ahead (BR-41)
+   ```
 
 2. Commit `vulniproof/decisions.json`. It records each finding you installed, with the date and your
    `git config user.name` (never an e-mail address). A finding's deadline counts from that date.
@@ -202,7 +218,48 @@ Dependency notes:
 In JSON each finding has `dependencies` (`required_by` with each limit and whether the fix fits, the packages
 with findings it is tied to, `also_at`, `verdict`), and the result has `fix_order`.
 
-### The compatibility matrix
+### The generated dependency matrix
+
+Every `scan` / `advise` of the whole project on the main branch writes `vulniproof/matrix.json` and
+`vulniproof/matrix.md`: every package by environment and requirement file (declared, pulled in, environment
+tooling, on its own, not installed), pins that differ, every tie and whether it holds, and the groups that move
+together. When it is written again it lists what changed since the last one (added, removed, version changed,
+newly on its own, ties and groups, vulnerability ids added or closed), dated. For every open vulnerability it
+also lays down what the fix moves: the safe target, the packages that move with it, pip's proof and what the
+fix touches in the matrix (run `advise` on main for the checked target). Commit it on main: that is its approval; a feature branch never
+changes it. Details:
+[project folder, step 2](project-folder.md#step-2-the-dependency-matrix-generated-on-main).
+
+### The vulnerability register
+
+The same runs on main write `vulniproof/register.json` and `register.md`: every vulnerability id ever found on
+main, with its status (*open*, *being fixed*, *accepted risk* when an exception covers it everywhere, *fixed*)
+and, once fixed, the runs before and after as evidence. A run with uncommitted changes never marks an id fixed.
+Details: [project folder, step 4](project-folder.md#step-4-merge-then-verify-on-main).
+
+### A feature branch against the matrix on main
+
+Every `scan` / `advise` of the whole project on a branch other than main compares the branch's dependencies
+with `vulniproof/matrix.json` **as committed on main** (from git: `origin/<main>` first, else your local main
+branch) and says:
+
+- **not compatible**, with each reason: the branch moves a package (installed, or its pin in a requirement
+  file) outside a range another package needs in the same place, or a tie that holds on main no longer holds;
+- **compatible, with warnings**: a move-together group the branch moves only part of, a package installed on
+  its own, a pin that differs from what is installed;
+- **compatible**.
+
+```text
+branch check against origin/main @ 3f2a9c1 (matrix of 2026-12-14 09:00 UTC): NOT COMPATIBLE
+      not compatible: `requirements.txt`: requests 2.19.0 needs urllib3 `<1.24,>=1.21.1`; the branch has urllib3 1.20
+```
+
+The check is saved in the branch's run (`run.json` `branch_check`: verdict, the matrix compared with, reasons,
+warnings, every change against main). It does not change the exit code, unless you add `--fail-incompatible`
+(exit 1 when not compatible): use that in a pre-commit hook or a CI job, so a branch is checked before work
+goes on. With no matrix on main yet, the run says so.
+
+### Team rules: the matrix file you write
 
 Some packages only work at matching versions (`pydantic` with `pydantic-core`, `torch` with `torchvision`).
 Write them down once, in `vulniproof/matrix.toml` in the project (or pass `--matrix FILE`). Finish the
@@ -292,9 +349,7 @@ Lower versions not recommended:
   `linux-aarch64`, `windows-x86_64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, or an exact tag such as
   `manylinux_2_34_x86_64`) when the project runs elsewhere, such as a Linux server. Packages that the
   environment needs only on this machine's platform (`pywin32; sys_platform == "win32"`) are left out of the
-  checks for the other platform. pip reads environment markers for the machine it runs on, so when such a
-  package exists the proof for another platform says *not known* and asks you to run advise on that platform
-  (for example in CI).
+  checks for the other platform, and pip's proof reads such conditions for that platform too.
 - **Status**: RECOMMENDED; BLOCKED (no candidate passes: the skipped versions say why); NO FIX (every newer
   version still has an advisory); REMOVE (reported malicious); UNKNOWN (a look-up failed: never a guess).
 - **Step**: patch, minor or MAJOR. A MAJOR step, or a version on a STALE release line, is called out.
@@ -351,8 +406,9 @@ finalized**: check it, then set `finalized` and `review_by`. It never overwrites
 | 2 | Error: something could not be read or looked up, so nothing was decided |
 | 3 | `install` only: a package is reported malicious, so nothing was installed |
 
-The **fix receipt** (a before / after record per fix, with a way back) comes with the fix pipeline in a later
-version. In 0.1.0 the record is `vulniproof/decisions.json`, and every run is kept in `vulniproof/runs/`.
+The **fix receipt** (a before / after record per fix, with a way back) is the fix record's folder
+`vulniproof/fixes/VR-###/`: the dry run, `apply.json` with `rollback.md`, and after the merge `verify.md` (see
+[fix](#fix)). Accepted risks stay in `vulniproof/decisions.json`; every run is kept in `vulniproof/runs/`.
 
 ## Commands
 
@@ -380,8 +436,10 @@ Each run is saved in `vulniproof/runs/<UTC date-time>_scan_<branch>_<commit>/`: 
 ### init
 
 ```bash
-vulniproof init                          # asks: main branch, Python, platform, test command, commit choice
+vulniproof init                          # asks: main branch, Python, platform, test command, commit choice,
+                                         # then the requirement files of each virtual environment
 vulniproof init --yes --python 3.11 --platform linux-x86_64 --commit records   # no questions (CI, scripts)
+vulniproof init --yes --pair .venv=requirements.txt,requirements-dev.txt        # pairing without questions
 vulniproof init --force --commit none    # answer again
 ```
 
@@ -437,6 +495,67 @@ vulniproof install some-package --allow-malicious some-package   # only after yo
 
 The arguments are pip's. `--allow-malicious` takes one name per flag, no wildcard, and is recorded.
 
+### fix
+
+```bash
+vulniproof fix plan             # on main: fix records VR-### from the matrix, in order -> vulniproof/fixes/plan.md
+vulniproof fix start VR-001     # on main, clean tree, plan committed: branch fix/vuln-VR-001-<slug> + its folder
+vulniproof fix dry-run VR-001   # on the fix branch: pip resolves the fixed set, re-check, download size: GO / STOP
+vulniproof fix dry-run VR-001 --build-env   # also a candidate environment (outside the project) + pip check
+vulniproof fix dry-run VR-001 --run-tests   # also the project's test_command in that environment
+vulniproof fix apply VR-001     # after GO on this commit: new pins + rollback.md + the final commit on the branch
+vulniproof fix verify VR-001    # on main after the merge: a full scan, KEEP or ROLLBACK recommended (commits nothing)
+vulniproof fix restore VR-001   # on main: branch revert/vuln-VR-001 with a git revert of the fix, for you to merge
+```
+
+One fix record per set of packages that must move together; KEV first, then severity. `start` commits nothing
+and vulniproof never pushes or merges. While a fix branch exists, the register shows its ids as *being fixed*.
+
+**After the merge.** `fix verify` checks that the fix is in main's history, runs a normal scan (which also marks
+the ids *fixed* in the register) and says **KEEP** when the record's ids are gone and no new id appeared in the
+packages it moved, else **ROLLBACK recommended**, naming each id. `fix restore` undoes the fix on a new branch
+(`git revert` of its merge commit, or of the fix commit), keeps `vulniproof/fixes/VR-001/` as evidence and
+commits; `--install` also puts back an environment that `apply --install` moved, from its restore point. Every
+fix carries `rollback.md` (written by `apply`, so it is in the pull request): the commit it started from, the pins
+before and after and how to undo it. vulniproof creates no git tags.
+
+**Download limit.** A candidate environment can be large (torch: several GB). vulniproof builds one only when
+you ask, and only if the downloads PyPI lists add up to no more than `download_limit_mb` in `settings.toml`
+(**200 MB by default**). Above it nothing is downloaded and you see, on screen and in the dry run's log and
+record:
+
+```text
+vulniproof: warning: VR-004 dry run, .venv: a candidate environment needs about 2,400 MB of downloads
+(torch 2.5.1: 2300.0 MB, ...), above the download limit of 200 MB (BR-44). Nothing was downloaded. To allow it:
+set download_limit_mb in vulniproof/settings.toml, or run again with --download-limit-mb 2500.
+```
+
+Raise it for the whole team in `settings.toml`, or for one run with `--download-limit-mb`; `0` never builds one.
+A size PyPI does not list counts as over the limit.
+
+**Wheels only, for the project's Python.** The dry run resolves with ready-made wheels only: a package that PyPI
+has only as source would need its own setup code run to be checked, which vulniproof never does. Such a package
+is left out with a warning; if another package needs it, the dry run says STOP and names it. The Python used is
+`python` in `settings.toml`, else the environment's own, else the one vulniproof runs on: set it when the project
+runs on another Python (`python = "3.10"`), or packages built for that Python only look missing. A requirement file is
+resolved for the `platform` in `settings.toml` (empty: this machine), an environment always for this machine; the
+result names the platform. `--build-env` needs a set for this machine.
+
+**What `apply` changes.** In a requirement file: an exact pin moves (`openai==1.61.0` to `openai==2.20.0`), a range
+keeps its form and its lower limit is raised (`openai>=1.61.0,<3` to `openai>=2.20.0,<3`). The dry run shows each change
+(step *edit*) and says STOP when `apply` could not make it: a range that does not allow the fixed version
+(`openai<2`), a file with `--hash` lines (make it again with pip-compile or uv), `pyproject.toml`, a lock file or a
+notebook. Change it by hand, commit, and run the dry run again: a line that already asks for the new version is left
+as it is.
+
+**Vulnerabilities in packages a requirement file does not name.** The file names only the direct packages; pip
+pulls in the rest, and those can have vulnerabilities of their own. When the dry run finds one there, it also
+resolves the file as it is now: an id found in both is not new, so it does not stop the fix. A warning names the
+packages, because this fix does not close those ids and the register does not have them: scan the environment
+(`.venv`) as well to see and fix them. An id only the fixed set has is new: STOP.
+
+Details: [project folder, step 3](project-folder.md#step-3-fix-on-a-feature-branch-the-after).
+
 ### sbom
 
 ```bash
@@ -481,7 +600,8 @@ run instead of a guess, and the same keys as below at the top level:
 main_branch = "main"         # the branch that holds the baseline scan
 python = ""                  # the Python the project runs on, e.g. "3.11" (advise; --python overrides)
 platform = ""                # where it runs, e.g. "linux-x86_64" (advise; --platform overrides)
-test_command = ""            # how the tests run: recorded for people and coding agents, never run
+test_command = ""            # how the tests run; vulniproof runs it only in `fix dry-run --run-tests`
+download_limit_mb = 200      # most a fix dry run downloads for a candidate environment (0: never build one)
 
 [store]
 commit = "records"           # records | all | none: what of vulniproof/ is committed
@@ -587,7 +707,7 @@ workflow, this repository is also a GitHub Action. It runs exactly the command a
 own and exits with the command's exit code, so you never need it.
 
 ```yaml
-      - uses: atulgote/vulniproof@<full commit hash>  # v0.1.0
+      - uses: atulgote/vulniproof@<full commit hash>  # v0.2.0
         id: scan
         with:
           fail-on: deadline
@@ -627,13 +747,21 @@ A CI checkout is thrown away after the job: use `--no-store` and keep the report
 The exit code is the gate: 0 passes, 1 is a policy failure, 2 means the result is not decided (treat it as a
 failure, and look at the errors in the report).
 
+On pull requests, add `--fail-incompatible` to check the branch against the dependency matrix on main. The job
+needs the main branch in its checkout (`git fetch origin <main>`, or `fetch-depth: 0` in GitHub Actions):
+
+```bash
+git fetch --no-tags origin main
+vulniproof scan --no-store --fail-incompatible --format json -o vulniproof.json
+```
+
 ## pre-commit
 
 ```yaml
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/atulgote/vulniproof
-    rev: v0.1.0
+    rev: v0.2.0
     hooks:
       - id: vulniproof        # on commit: the requirement, pyproject.toml and lock files you changed
       - id: vulniproof-scan   # on push: the whole folder, with the A3-A6 file checks
@@ -644,19 +772,29 @@ pre-commit install --hook-type pre-commit --hook-type pre-push
 pre-commit run vulniproof-scan --hook-stage manual     # run the folder scan now
 ```
 
+To check every push of a feature branch against the dependency matrix on main, give the scan hook
+`--fail-incompatible` (it fails only when the branch is not compatible; on main nothing changes):
+
+```yaml
+      - id: vulniproof-scan
+        args: [--fail-incompatible]
+```
+
 Both hooks use the network, and your policy decides whether they fail. The hooks do not save runs in
 `vulniproof/` (`--no-store`), so a commit or push never leaves new files behind.
 
 ## Network, privacy and offline use
 
 - **Sent**: package names and versions to OSV; the CVE ids of findings to FIRST EPSS; package names to the PyPI
-  JSON API (check A1); with `--nvd`, the CVE ids of findings without a severity to NVD; with `--horizon`, the names of packages with
+  JSON API (check A1); with `advise` and `fix dry-run`, names and versions of the packages, of what they need and of the
+  candidates to PyPI (release facts, and pip's resolver, which reads package metadata there), and the Python release
+  cycle to endoflife.date; with `--nvd`, the CVE ids of findings without a severity to NVD; with `--horizon`, the names of packages with
   findings to the PyPI JSON API and the Python release cycle (such as `3.11`) of each scanned environment to
   endoflife.date. The CISA KEV catalogue is downloaded whole, so nothing about you is sent to CISA.
 - **Never sent**: file contents, code, model files, `.env` values, paths, user names or e-mail addresses.
   A3-A6 run on your machine.
 - **Proxies**: `HTTPS_PROXY` is used. Requests carry `User-Agent: vulniproof/<version>`.
-- **Offline**: 0.1.0 has no offline advisory database (planned). Without the network `scan` and `check` exit
+- **Offline**: 0.2.0 has no offline advisory database (planned). Without the network `scan` and `check` exit
   2 and say nothing was decided; they never report "no findings". `sbom` works offline. `--no-enrich` and
   `--no-ai` cut the network use to OSV alone.
 

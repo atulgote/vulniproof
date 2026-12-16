@@ -43,6 +43,17 @@ class Platform:
     tags: tuple[str, ...]  # wheel platform tags, best first
     markers: dict[str, str]
 
+    @property
+    def foreign(self) -> bool:
+        """Named by the user, not taken from this machine (it may still be the same kind of machine)."""
+        return not self.name.startswith("this machine")
+
+    @property
+    def runs_here(self) -> bool:
+        """Files for this platform can be installed on this machine."""
+        here = platform(None).markers
+        return all(self.markers[k].lower() == here[k].lower() for k in ("sys_platform", "platform_machine"))
+
 
 def _manylinux(arch: str, glibc: int) -> list[str]:
     out = [f"manylinux_2_{m}_{arch}" for m in range(glibc, 4, -1)]

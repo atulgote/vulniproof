@@ -1,0 +1,824 @@
+{
+  "$defs": {
+    "AlsoMove": {
+      "description": "Another package that must change with the recommended version (§4d).",
+      "properties": {
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "to": {
+          "title": "To",
+          "type": "string"
+        },
+        "version": {
+          "description": "installed now",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "version",
+        "to",
+        "reason"
+      ],
+      "title": "AlsoMove",
+      "type": "object"
+    },
+    "Change": {
+      "description": "One difference between the matrix on file and this one (BR-11).",
+      "properties": {
+        "after": {
+          "default": "",
+          "title": "After",
+          "type": "string"
+        },
+        "before": {
+          "default": "",
+          "title": "Before",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "added",
+            "removed",
+            "version changed",
+            "newly on its own",
+            "flag changed",
+            "tie added",
+            "tie removed",
+            "tie no longer holds",
+            "group added",
+            "group removed",
+            "group changed",
+            "vulnerability added",
+            "vulnerability closed",
+            "impact changed"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "package": {
+          "description": "the package; for a tie: 'package -> requires'; for a group: its name",
+          "title": "Package",
+          "type": "string"
+        },
+        "where": {
+          "description": "the environment or requirement file; for a group: its places",
+          "title": "Where",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "package",
+        "where"
+      ],
+      "title": "Change",
+      "type": "object"
+    },
+    "Changes": {
+      "description": "What changed since the matrix this one replaces. Earlier changes: the git history of matrix.json.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "date of the matrix this one replaces (its generated.at); None: the first",
+          "title": "Since"
+        },
+        "since_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the commit that matrix was generated at",
+          "title": "Since Commit"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "title": "Changes",
+      "type": "object"
+    },
+    "Declared": {
+      "description": "One place that declares the package.",
+      "properties": {
+        "file": {
+          "description": "requirement file, pyproject.toml, lock file or notebook, relative, '/' separators",
+          "title": "File",
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "not_installed_in": {
+          "description": "environments paired with this file that do not have the package",
+          "items": {
+            "type": "string"
+          },
+          "title": "Not Installed In",
+          "type": "array"
+        },
+        "note": {
+          "default": "",
+          "description": "why no version is known, e.g. 'no version pinned or lower bound'",
+          "title": "Note",
+          "type": "string"
+        },
+        "pinned": {
+          "default": false,
+          "description": "True: exactly this version (==)",
+          "title": "Pinned",
+          "type": "boolean"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the pinned version, or the lowest one a range allows",
+          "title": "Version"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "Declared",
+      "type": "object"
+    },
+    "EnvironmentSummary": {
+      "properties": {
+        "declared": {
+          "default": 0,
+          "title": "Declared",
+          "type": "integer"
+        },
+        "on_its_own": {
+          "default": 0,
+          "title": "On Its Own",
+          "type": "integer"
+        },
+        "packages": {
+          "default": 0,
+          "title": "Packages",
+          "type": "integer"
+        },
+        "pulled_in": {
+          "default": 0,
+          "title": "Pulled In",
+          "type": "integer"
+        },
+        "tooling": {
+          "default": 0,
+          "title": "Tooling",
+          "type": "integer"
+        }
+      },
+      "title": "EnvironmentSummary",
+      "type": "object"
+    },
+    "FileSummary": {
+      "properties": {
+        "declared": {
+          "default": 0,
+          "title": "Declared",
+          "type": "integer"
+        },
+        "not_installed": {
+          "default": 0,
+          "title": "Not Installed",
+          "type": "integer"
+        }
+      },
+      "title": "FileSummary",
+      "type": "object"
+    },
+    "Generated": {
+      "description": "Who and what made this matrix. Not part of the content hash: the same content made again is unchanged.",
+      "properties": {
+        "approval": {
+          "default": "approved when a maintainer commits this file on the main branch (BR-14)",
+          "title": "Approval",
+          "type": "string"
+        },
+        "at": {
+          "description": "UTC, YYYY-MM-DD HH:MM",
+          "title": "At",
+          "type": "string"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None: not a git work tree",
+          "title": "Branch"
+        },
+        "by": {
+          "description": "the git user (user.name) of the scanned project",
+          "title": "By",
+          "type": "string"
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit"
+        },
+        "dirty": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "uncommitted changes outside vulniproof/",
+          "title": "Dirty"
+        },
+        "main_branch": {
+          "title": "Main Branch",
+          "type": "string"
+        },
+        "tool_version": {
+          "title": "Tool Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "at",
+        "tool_version",
+        "main_branch"
+      ],
+      "title": "Generated",
+      "type": "object"
+    },
+    "Group": {
+      "description": "Packages that move together: changing one means changing the others.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "packages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Packages",
+          "type": "array"
+        },
+        "places": {
+          "description": "environments or requirement files; empty: everywhere (team rule)",
+          "items": {
+            "type": "string"
+          },
+          "title": "Places",
+          "type": "array"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "packages",
+        "places",
+        "reasons"
+      ],
+      "title": "Group",
+      "type": "object"
+    },
+    "Impact": {
+      "description": "BR-13: one vulnerable package in one place, before any fix starts: its open ids, the group it moves with,\nthe safe target, what moves with it, the proof, and what the fix touches in the matrix.",
+      "properties": {
+        "advice_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "advise's status (RECOMMENDED, BLOCKED, ...); None: not run",
+          "title": "Advice Status"
+        },
+        "groups": {
+          "description": "matrix groups the package moves with",
+          "items": {
+            "type": "string"
+          },
+          "title": "Groups",
+          "type": "array"
+        },
+        "ids": {
+          "description": "the open vulnerability ids (canonical: CVE first)",
+          "items": {
+            "type": "string"
+          },
+          "title": "Ids",
+          "type": "array"
+        },
+        "impact": {
+          "description": "what the fix touches in the matrix: ties it leaves, pins, group members",
+          "items": {
+            "type": "string"
+          },
+          "title": "Impact",
+          "type": "array"
+        },
+        "kev": {
+          "default": false,
+          "description": "at least one is in CISA KEV",
+          "title": "Kev",
+          "type": "boolean"
+        },
+        "moves": {
+          "description": "other packages that change with the fix",
+          "items": {
+            "$ref": "#/$defs/AlsoMove"
+          },
+          "title": "Moves",
+          "type": "array"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "place": {
+          "description": "the environment or requirement file",
+          "title": "Place",
+          "type": "string"
+        },
+        "proof": {
+          "default": "not run",
+          "description": "pip's proof that the set installs: yes | no | not known | not run",
+          "title": "Proof",
+          "type": "string"
+        },
+        "proof_note": {
+          "default": "",
+          "description": "advise's note on the proof, e.g. why pip could not decide",
+          "title": "Proof Note",
+          "type": "string"
+        },
+        "readiness": {
+          "enum": [
+            "ready: pip proved the set installs",
+            "breaks a tie: move the other package too",
+            "blocked: see advise",
+            "pip could not install the set",
+            "no fix known",
+            "not proved: pip could not decide (see the proof note)",
+            "not proved: run vulniproof advise"
+          ],
+          "title": "Readiness",
+          "type": "string"
+        },
+        "severity": {
+          "description": "the worst of them, as the advisory sources state it",
+          "title": "Severity",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the safe target version; None: no fix known",
+          "title": "Target"
+        },
+        "target_from": {
+          "description": "advise: the smallest safe step, checked against the rules and the matrix; osv: the version OSV says fixes every id (not checked: run advise); none: no fix known. advise with no target: blocked or no fix (advice_status)",
+          "enum": [
+            "advise",
+            "osv",
+            "none"
+          ],
+          "title": "Target From",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "version",
+        "place",
+        "ids",
+        "severity",
+        "target_from",
+        "readiness"
+      ],
+      "title": "Impact",
+      "type": "object"
+    },
+    "Installed": {
+      "description": "The package in one environment.",
+      "properties": {
+        "declared_here": {
+          "default": false,
+          "description": "declared in a requirement file of this environment (settings.toml [environments])",
+          "title": "Declared Here",
+          "type": "boolean"
+        },
+        "environment": {
+          "description": "the environment, relative, '/' separators",
+          "title": "Environment",
+          "type": "string"
+        },
+        "flag": {
+          "default": "on its own",
+          "description": "this package in this environment, from the two fields above",
+          "enum": [
+            "declared",
+            "pulled in",
+            "environment tooling",
+            "on its own"
+          ],
+          "title": "Flag",
+          "type": "string"
+        },
+        "pulled_in_by": {
+          "description": "not declared here: the declared packages of this environment that need it, directly or through others (empty: installed on its own)",
+          "items": {
+            "type": "string"
+          },
+          "title": "Pulled In By",
+          "type": "array"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "environment",
+        "version"
+      ],
+      "title": "Installed",
+      "type": "object"
+    },
+    "InventoryRow": {
+      "description": "One package of the project: where it runs, where it is declared, and the flag.",
+      "properties": {
+        "declared": {
+          "items": {
+            "$ref": "#/$defs/Declared"
+          },
+          "title": "Declared",
+          "type": "array"
+        },
+        "installed": {
+          "items": {
+            "$ref": "#/$defs/Installed"
+          },
+          "title": "Installed",
+          "type": "array"
+        },
+        "package": {
+          "description": "PEP 503 normalised name",
+          "title": "Package",
+          "type": "string"
+        },
+        "status": {
+          "description": "one of the four flags in this module's doc",
+          "title": "Status",
+          "type": "string"
+        },
+        "version_differs": {
+          "default": false,
+          "description": "a pinned declared version differs from an installed version of the same package",
+          "title": "Version Differs",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "package",
+        "status"
+      ],
+      "title": "InventoryRow",
+      "type": "object"
+    },
+    "Move": {
+      "description": "advise: moving `package` to its recommended version moves `other` too. Kept in the matrix, so a later scan\n(which runs no advise) keeps the group.",
+      "properties": {
+        "other": {
+          "title": "Other",
+          "type": "string"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "place": {
+          "title": "Place",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "place",
+        "package",
+        "other",
+        "reason"
+      ],
+      "title": "Move",
+      "type": "object"
+    },
+    "Summary": {
+      "properties": {
+        "environments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/EnvironmentSummary"
+          },
+          "title": "Environments",
+          "type": "object"
+        },
+        "groups": {
+          "title": "Groups",
+          "type": "integer"
+        },
+        "open_ids": {
+          "default": 0,
+          "description": "open vulnerability ids (one id in two places counts once)",
+          "title": "Open Ids",
+          "type": "integer"
+        },
+        "requirement_files": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FileSummary"
+          },
+          "title": "Requirement Files",
+          "type": "object"
+        },
+        "ties": {
+          "title": "Ties",
+          "type": "integer"
+        },
+        "ties_not_holding": {
+          "title": "Ties Not Holding",
+          "type": "integer"
+        },
+        "version_differs": {
+          "title": "Version Differs",
+          "type": "integer"
+        },
+        "vulnerable_packages": {
+          "default": 0,
+          "description": "package / place pairs with an open id",
+          "title": "Vulnerable Packages",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "environments",
+        "requirement_files",
+        "ties",
+        "ties_not_holding",
+        "groups",
+        "version_differs"
+      ],
+      "title": "Summary",
+      "type": "object"
+    },
+    "Tie": {
+      "description": "`package` requires `requires` within `limit`, in one place.",
+      "properties": {
+        "holds": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "the version of `requires` in that place is inside the limit; None: its version is not known",
+          "title": "Holds"
+        },
+        "limit": {
+          "description": "the version range, e.g. '>=0.21,<0.22'; 'any version' when none",
+          "title": "Limit",
+          "type": "string"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "requires": {
+          "title": "Requires",
+          "type": "string"
+        },
+        "source": {
+          "description": "installed: the environment's own metadata (offline); pypi: PyPI requires_dist of the declared version (a requirement-only package, D4)",
+          "enum": [
+            "installed",
+            "pypi"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "tight": {
+          "description": "an exact pin or one release series (e.g. ==2.5.1, ~=4.4, >=0.21,<0.22)",
+          "title": "Tight",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "the version of `package` that states the limit",
+          "title": "Version",
+          "type": "string"
+        },
+        "where": {
+          "description": "the environment, or the requirement file when the tie comes from PyPI",
+          "title": "Where",
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "version",
+        "requires",
+        "limit",
+        "where",
+        "source",
+        "holds",
+        "tight"
+      ],
+      "title": "Tie",
+      "type": "object"
+    }
+  },
+  "description": "vulniproof/matrix.json (schema vulniproof-matrix/v1): one per project, written on main only.",
+  "properties": {
+    "changes": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Changes"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "what changed since the matrix this one replaced (BR-11)"
+    },
+    "content_sha256": {
+      "description": "sha256 of the content (everything but `generated`, `summary` and `changes`)",
+      "title": "Content Sha256",
+      "type": "string"
+    },
+    "generated": {
+      "$ref": "#/$defs/Generated"
+    },
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/Group"
+      },
+      "title": "Groups",
+      "type": "array"
+    },
+    "impacts": {
+      "description": "every vulnerable package by place: what its fix moves (BR-13)",
+      "items": {
+        "$ref": "#/$defs/Impact"
+      },
+      "title": "Impacts",
+      "type": "array"
+    },
+    "lookups_failed": {
+      "description": "PyPI look-ups that failed: ties unknown",
+      "items": {
+        "type": "string"
+      },
+      "title": "Lookups Failed",
+      "type": "array"
+    },
+    "moves": {
+      "description": "advise's also-move pairs in force",
+      "items": {
+        "$ref": "#/$defs/Move"
+      },
+      "title": "Moves",
+      "type": "array"
+    },
+    "packages": {
+      "description": "every package of the project",
+      "items": {
+        "$ref": "#/$defs/InventoryRow"
+      },
+      "title": "Packages",
+      "type": "array"
+    },
+    "pairs": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "description": "settings.toml [environments] used",
+      "title": "Pairs",
+      "type": "object"
+    },
+    "project": {
+      "title": "Project",
+      "type": "string"
+    },
+    "schema": {
+      "const": "vulniproof-matrix/v1",
+      "default": "vulniproof-matrix/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "summary": {
+      "$ref": "#/$defs/Summary"
+    },
+    "ties": {
+      "items": {
+        "$ref": "#/$defs/Tie"
+      },
+      "title": "Ties",
+      "type": "array"
+    }
+  },
+  "required": [
+    "packages",
+    "ties",
+    "groups",
+    "pairs",
+    "project",
+    "generated",
+    "content_sha256",
+    "summary"
+  ],
+  "title": "MatrixDoc",
+  "type": "object"
+}

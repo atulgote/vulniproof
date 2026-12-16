@@ -1,0 +1,267 @@
+{
+  "$defs": {
+    "FixRecord": {
+      "properties": {
+        "branch": {
+          "description": "fix/vuln-VR-###-<slug>",
+          "title": "Branch",
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Groups",
+          "type": "array"
+        },
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Ids",
+          "type": "array"
+        },
+        "kev": {
+          "default": false,
+          "title": "Kev",
+          "type": "boolean"
+        },
+        "packages": {
+          "description": "in fix order: a package another one needs comes first",
+          "items": {
+            "type": "string"
+          },
+          "title": "Packages",
+          "type": "array"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "severity": {
+          "description": "the worst of its ids",
+          "title": "Severity",
+          "type": "string"
+        },
+        "slug": {
+          "title": "Slug",
+          "type": "string"
+        },
+        "vr": {
+          "description": "VR-###",
+          "title": "Vr",
+          "type": "string"
+        },
+        "why_together": {
+          "description": "why these packages are one fix",
+          "items": {
+            "type": "string"
+          },
+          "title": "Why Together",
+          "type": "array"
+        }
+      },
+      "required": [
+        "vr",
+        "slug",
+        "branch",
+        "packages",
+        "ids",
+        "severity",
+        "parts"
+      ],
+      "title": "FixRecord",
+      "type": "object"
+    },
+    "Part": {
+      "description": "One vulnerable package in one place, inside a fix record (from the matrix impacts, BR-13).",
+      "properties": {
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Ids",
+          "type": "array"
+        },
+        "impact": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Impact",
+          "type": "array"
+        },
+        "kev": {
+          "default": false,
+          "title": "Kev",
+          "type": "boolean"
+        },
+        "moves": {
+          "description": "'package version -> to' that move with it",
+          "items": {
+            "type": "string"
+          },
+          "title": "Moves",
+          "type": "array"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "place": {
+          "title": "Place",
+          "type": "string"
+        },
+        "readiness": {
+          "title": "Readiness",
+          "type": "string"
+        },
+        "severity": {
+          "title": "Severity",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "target_from": {
+          "default": "none",
+          "title": "Target From",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "version",
+        "place",
+        "ids",
+        "severity",
+        "readiness"
+      ],
+      "title": "Part",
+      "type": "object"
+    },
+    "PlanSource": {
+      "properties": {
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit"
+        },
+        "matrix_at": {
+          "title": "Matrix At",
+          "type": "string"
+        },
+        "matrix_sha256": {
+          "description": "content hash of the matrix the plan was made from",
+          "title": "Matrix Sha256",
+          "type": "string"
+        },
+        "register_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Register At"
+        }
+      },
+      "required": [
+        "matrix_sha256",
+        "matrix_at"
+      ],
+      "title": "PlanSource",
+      "type": "object"
+    }
+  },
+  "description": "vulniproof/fixes/plan.json: the fix records of the open vulnerabilities, in order.",
+  "properties": {
+    "fixes": {
+      "items": {
+        "$ref": "#/$defs/FixRecord"
+      },
+      "title": "Fixes",
+      "type": "array"
+    },
+    "left_out": {
+      "description": "open in the matrix but not planned, and why (accepted risk ...)",
+      "items": {
+        "type": "string"
+      },
+      "title": "Left Out",
+      "type": "array"
+    },
+    "made_at": {
+      "title": "Made At",
+      "type": "string"
+    },
+    "made_by": {
+      "title": "Made By",
+      "type": "string"
+    },
+    "project": {
+      "title": "Project",
+      "type": "string"
+    },
+    "schema": {
+      "const": "vulniproof-fix-plan/v1",
+      "default": "vulniproof-fix-plan/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/PlanSource"
+    },
+    "tool_version": {
+      "title": "Tool Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "made_by",
+    "made_at",
+    "tool_version",
+    "source",
+    "fixes"
+  ],
+  "title": "Plan",
+  "type": "object"
+}

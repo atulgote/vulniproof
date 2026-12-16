@@ -1,0 +1,1 @@
+{"info": {"name": "pydantic", "requires_dist": ["annotated-types>=0.6.0", "pydantic-core==2.50.5", "typing-extensions>=4.16.0", "typing-inspection>=0.4.4", "email-validator>=2.0.0; extra == \"email\"", "tzdata; platform_system == \"Windows\" and extra == \"timezone\""], "version": "2.14.4"}}

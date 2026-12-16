@@ -7,7 +7,8 @@ installed one that
 1. supports the project's Python (`Requires-Python`) and has a wheel for that Python and platform,
 2. has no known advisory itself (OSV, every advisory, not only the one found), is not yanked and not a pre-release,
 3. stays inside the owner's matrix hold for the package, if any,
-4. is accepted by every installed package that needs it, or else names the smallest upgrade of that package that
+4. is accepted by every installed (or, in a requirement file, pinned) package that needs it, or else names the
+   smallest upgrade of that package that
    accepts it (and that passes 1-3 itself): "also move",
 5. finds what it needs itself installed, or else names the smallest usable version of that: "also move".
 
@@ -56,6 +57,7 @@ from vulniproof.model import (
     SourceInfo,
 )
 from vulniproof.names import normalize
+from vulniproof.pipargs import conflict, pip_for, pip_missing, without_progress
 from vulniproof.progress import LOG
 from vulniproof.sources import osv
 
@@ -67,6 +69,9 @@ LIMIT = (
     "same. Run the project's own tests on the new set before it goes live."
 )
 TRY_UP, TRY_DOWN, TRY_MOVE, MAX_SKIPPED, MAX_PIP, MAX_MOVES = 40, 15, 25, 20, 16, 12
+# A package that pins what it needs exactly (torchvision: torch ==x.y.z) has to move many releases at once; its
+# releases are read one by one and the search stops at the first that accepts the new version.
+TRY_DEPENDENT = 80
 TOOLING = frozenset({"pip", "setuptools", "wheel"})
 PIP_TIMEOUT = 900
 
@@ -194,7 +199,7 @@ class Where:
     def __post_init__(self) -> None:
         self.supported = compat.supported_tags(self.python or "3.11", self.plat)
         self.env = compat.marker_env(self.python or "3.11", self.plat)
-        if self.graph and not self.plat.name.startswith("this machine"):
+        if self.graph and self.plat.foreign:
             here = compat.marker_env(self.python or "3.11", compat.platform(None))
             edges: dict[str, list[tuple[bool, bool]]] = {}
             for entry in self.graph.values():
@@ -301,7 +306,7 @@ class Engine:
     def move_dependent(self, w: Where, dep: str, name: str, version: str) -> tuple[str | None, str]:
         """The installed `dep` refuses `name` `version`: its smallest usable, clean release that accepts it."""
         tries = [v for v in _candidates(self.facts.releases(dep), w.installed[dep]) if not self.usable(w, dep, v)]
-        tries = tries[:TRY_MOVE]
+        tries = tries[:TRY_DEPENDENT]
         if not tries:
             return None, f"no newer usable {dep} release"
         clean = self.facts.clean(dep, tries)
@@ -347,11 +352,21 @@ class Engine:
             moves.append(
                 AlsoMove(package=n, version=w.installed[n], to=to, reason=f"{name} {version} needs {n}{r.specifier}")
             )
-        for dep, entry in sorted((w.graph or {}).items()):
+        # What needs it: an environment's installed metadata; for a requirement file (no environment) the PyPI
+        # metadata of each pinned version, as the dependency matrix reads its ties.
+        dependents: dict[str, dict[str, object] | None] = (
+            dict(w.graph) if w.graph is not None else {d: None for d in w.installed if d not in w.unpinned}
+        )
+        for dep, entry in sorted(dependents.items()):
             if dep == name or dep in TOOLING:
                 continue
             planned = plan.get(dep)
-            texts = (self.facts.requires(dep, planned) or []) if planned else _requires(entry)
+            if planned:
+                texts = self.facts.requires(dep, planned) or []
+            elif entry is not None:
+                texts = _requires(entry)
+            else:
+                texts = self.facts.requires(dep, _public(w.installed[dep])) or []
             for text in texts:
                 r = compat.requirement(text)
                 if r is None or normalize(r.name) != name or not compat.applies(r, w.env):
@@ -543,14 +558,15 @@ def _pip(w: Where, lines: list[str], runner: Runner) -> tuple[bool | None, str, 
         req, rep = os.path.join(tmp, "set.txt"), os.path.join(tmp, "report.json")
         with open(req, "w", encoding="utf-8") as fh:
             fh.write("".join(f"{x}\n" for x in lines))
-        cmd = [sys.executable, "-m", "pip", "install", "--dry-run", "--ignore-installed", "--only-binary", ":all:",
-               "--disable-pip-version-check", "--no-input", "--quiet", "--python-version", w.python or "3.11",
+        cmd = [*pip_for(w.python or "3.11", w.plat), "install", "--dry-run", "--ignore-installed", "--only-binary",
+               ":all:",
+               "--disable-pip-version-check", "--no-input", "--python-version", w.python or "3.11",
                "--report", rep, "-r", req]  # fmt: skip
-        if not w.plat.name.startswith("this machine"):
+        if w.plat.foreign:
             for tag in w.plat.tags:
                 cmd += ["--platform", tag]
         code, out = runner(cmd)
-        if "No module named pip" in out:
+        if pip_missing(out):
             return None, "pip is not available to vulniproof", []
         if code != 0 or not os.path.isfile(rep):
             return False, _excerpt(out), []
@@ -565,11 +581,13 @@ def _pip(w: Where, lines: list[str], runner: Runner) -> tuple[bool | None, str, 
 
 
 def _excerpt(out: str) -> str:
+    if why := conflict(out):
+        return why
     # pip's "Ignored the following versions that require a different python version: ..." is information and can
     # be 1,000+ characters; kept, it pushed the real reason past the cut (T2, Mind2Web). Long version lists shrink.
     keep = [
         _FROM_VERSIONS.sub(_short_versions, ln.strip())[:300]
-        for ln in out.splitlines()
+        for ln in without_progress(out)
         if re.search(r"conflict|cannot install|requires|because|error|no matching", ln, re.I)
         and not re.search(r"ignored the following versions", ln, re.I)
     ]
@@ -662,11 +680,6 @@ def prove(w: Where, items: list[Advice], facts: Facts, runner: Runner) -> None:
             else:
                 a.proof_note = (
                     f"the environment as installed does not resolve either, so no change can be proved: {base_words}"
-                )
-            if w.elsewhere:
-                a.proof_note += (
-                    f" pip reads environment markers for this machine, not for {w.plat.name}, so it still asks for "
-                    f"{', '.join(sorted(w.elsewhere)[:4])}: run advise on {w.plat.name} itself for this proof."
                 )
         return
 
@@ -1055,9 +1068,13 @@ def run(result: ScanResult, http: HttpClient, opts: Options, runner: Runner | No
             if opts.resolve and any(a.status == "RECOMMENDED" for a in items):
                 with progress.waiting(f"pip: checking that the set of {w.location} installs together"):
                     prove(w, items, facts, runner)
+                rec = [a for a in items if a.status == "RECOMMENDED"]
+                other = [f"{a.package} ({a.proof})" for a in rec if a.proof != "yes"]
                 LOG.info(
-                    "        proof by pip: %s", ", ".join(sorted({a.proof for a in items if a.status == "RECOMMENDED"}))
-                )
+                    "        proof by pip: %d of %d recommended version(s) install with the rest%s",
+                    len(rec) - len(other), len(rec),
+                    f"; not proved: {', '.join(other)} (the reason is in the report)" if other else "",
+                )  # fmt: skip
             result.advice += items
             with progress.waiting(f"Python upgrade readiness for {w.location}"):
                 pr = python_readiness(w, facts, opts.today)

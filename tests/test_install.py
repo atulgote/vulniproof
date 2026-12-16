@@ -69,7 +69,7 @@ def test_vulnerable_package_is_installed_and_recorded(tmp_path: Path, capsys: py
     pip = FakePip([("requests", "2.19.0"), ("packaging", "26.4")])
     assert guard(tmp_path, ["requests==2.19.0"], pip) == 0
     dry, real = pip.calls
-    assert dry[3:9] == ["install", "--dry-run", "--ignore-installed", "--only-binary", ":all:", "--report"]
+    assert dry[4:10] == ["install", "--dry-run", "--ignore-installed", "--only-binary", ":all:", "--report"]
     assert real[-1] == "requests==2.19.0" and "--only-binary" in real
     assert pip.constraints == "packaging==26.4\nrequests==2.19.0\n"
     rows = recorded(tmp_path)
@@ -217,10 +217,10 @@ def test_pip_aims_at_the_activated_venv(tmp_path: Path, monkeypatch: pytest.Monk
     exe.parent.mkdir(parents=True)
     exe.write_text("")
     monkeypatch.setenv("VIRTUAL_ENV", str(venv))
-    assert install.pip_command(["requests"])[3:] == ["--python", str(exe)]
-    assert install.pip_command(["--python", "other", "requests"])[3:] == []  # the user's own --python wins
+    assert install.pip_command(["requests"])[4:] == ["--python", str(exe)]
+    assert install.pip_command(["--python", "other", "requests"])[4:] == []  # the user's own --python wins
     monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "missing"))
-    assert install.pip_command(["requests"])[3:] == []
+    assert install.pip_command(["requests"])[4:] == []
 
 
 def test_unresolvable_lookalike_gets_a_suggestion(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
