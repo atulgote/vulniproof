@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,7 @@ def test_the_candidate_is_the_whole_place_with_the_changes() -> None:
     ]  # fmt: skip
 
 
-def test_apply_rewrites_exact_pins_only_and_names_what_it_cannot_change() -> None:
+def test_apply_moves_a_pin_raises_the_lower_limit_of_a_range_and_says_what_it_cannot_change() -> None:
     text = "# deps\r\nNumPy[extra] == 1.0 ; python_version>'3' # keep\r\nnumpy-quaternion==1.0\r\nflask>=2.0\r\n"
     new, notes, problems = fixrun.rewrite(text, {"numpy": ("1.0", "2.0"), "scipy": ("1.0", "1.1")}, "VR-001")
     assert problems == []
@@ -81,10 +82,58 @@ def test_apply_rewrites_exact_pins_only_and_names_what_it_cannot_change() -> Non
     )
     assert notes[0].endswith("NumPy[extra] == 2.0 ; python_version>'3' # keep")
     assert notes[1] == "(not declared) -> scipy==1.1"
-    _, _, problems = fixrun.rewrite(text, {"flask": ("2.0", "3.0")}, "VR-001")
-    assert problems == ["flask: `flask>=2.0` is not an exact pin; change it by hand"]
     _, _, problems = fixrun.rewrite("numpy==0.9\n", {"numpy": ("1.0", "2.0")}, "VR-001")
-    assert problems == ["numpy: pinned at 0.9, the dry run moved it from 1.0"]
+    assert "is pinned at 0.9, the dry run moved it from 1.0" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("line", "want"),
+    [
+        # ask-a-question, 2026-12-16: the dry run said GO, apply refused the range
+        ("openai>=1.61.0,<3", "openai>=2.20.0,<3"),
+        ("openai[x] >= 1.61.0 , < 3 ; os_name>'3'  # why", "openai[x] >= 2.20.0 , < 3 ; os_name>'3'  # why"),
+        ("openai", "openai>=2.20.0"),
+        ("openai  # any", "openai>=2.20.0  # any"),
+        ("openai<3", "openai<3,>=2.20.0"),
+        ("openai~=1.61", None),  # below 2: does not allow the new version
+        ("openai>=1.61.0,<2", None),
+        ("openai==1.61.0,<2", None),
+        ("openai==1.*", None),
+        ("openai @ https://example.org/openai.whl", None),
+        # changed by hand before: nothing to do
+        ("openai==2.20.0", "openai==2.20.0"),
+        ("openai>=2.20.0,<3", "openai>=2.20.0,<3"),
+        ("openai==2.20", "openai==2.20"),
+    ],
+)  # fmt: skip
+def test_each_shape_of_a_requirement_line(line: str, want: str | None) -> None:
+    new, notes, problems = fixrun.rewrite(f"{line}\nother==1.0\n", {"openai": ("1.61.0", "2.20.0")}, "VR-001")
+    assert new == f"{want or line}\nother==1.0\n"
+    assert len(problems) == (want is None) and len(notes) == (want is not None and want != line)
+    if problems:
+        assert "set openai to 2.20.0: change it by hand, commit, then run the dry run again" in problems[0]
+
+
+def test_hashes_of_the_old_version_are_never_kept_for_the_new_one() -> None:
+    text = "requests==2.19.0 \\\n    --hash=sha256:aa \\\n    --hash=sha256:bb\n"
+    new, notes, problems = fixrun.rewrite(text, {"requests": ("2.19.0", "2.33.0")}, "VR-001")
+    assert new == text and notes == []
+    assert "has hashes of 2.19.0: make the file again for 2.33.0" in problems[0]
+    assert fixrun.rewrite(text.replace("2.19.0", "2.33.0"), {"requests": ("2.19.0", "2.33.0")}, "VR-001")[2] == []
+    one_line = "requests==2.19.0 --hash=sha256:aa\n"
+    assert fixrun.rewrite(one_line, {"requests": ("2.19.0", "2.33.0")}, "VR-001")[2]
+
+
+def test_pyproject_is_never_edited_and_accepted_once_changed_by_hand(tmp_path: Path) -> None:
+    f = tmp_path / "pyproject.toml"
+    change = {"requests": ("2.19.0", "2.33.0")}
+    body = '[project]\nname = "p"\nversion = "1"\ndependencies = ["requests=={}"]\n'
+    f.write_text(body.format("2.19.0"), encoding="utf-8")
+    new, _, problems = fixrun.edit(str(tmp_path), "pyproject.toml", change, "VR-001")
+    assert new is None and "requests (now 2.19.0)" in problems[0] and "set requests to 2.33.0 here" in problems[0]
+    f.write_text(body.format("2.33.0"), encoding="utf-8")
+    assert fixrun.edit(str(tmp_path), "pyproject.toml", change, "VR-001") == (None, [], [])
+    assert fixrun.edit(str(tmp_path), "pyproject.toml", {"numpy": ("1.0", "2.0")}, "VR-001")[2]  # not in it
 
 
 def _sizes_client(sizes: dict[str, int | None]) -> HttpClient:
@@ -385,6 +434,69 @@ def test_an_id_in_a_package_the_file_does_not_name_is_not_new_when_the_file_has_
     (told,) = d["warnings"]
     assert told.startswith(f"requirements.txt: {len(ids)} known vulnerability id(s) in packages the file does not name")
     assert "(jinja2 2.10)" in told and "open with and without this fix" in told
+
+
+@pytest.mark.usefixtures("saving")
+@pytest.mark.skipif(not HAS_GIT, reason="git not installed")
+def test_go_means_apply_can_change_the_file(
+    http: HttpClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    proj, target = _started(tmp_path, http, monkeypatch)
+    client = _client({"requests": MB})
+    pip = Pip([_item("requests", target)])
+    monkeypatch.setattr(fixrun, "_run", pip)
+    req = proj / "requirements.txt"
+    req.write_text("requests==2.19.0,<2.20\n", encoding="utf-8")
+    git(proj, "commit", "-qam", "a limit")
+    capsys.readouterr()
+    assert main(["fix", "dry-run", "VR-001"], http=client) == 1
+    out = capsys.readouterr().out
+    assert f"requirements.txt: edit: stop: requests: `requests==2.19.0,<2.20` does not allow {target}" in out
+    assert pip.calls == []  # known before pip runs
+    # a range: GO names the change, apply writes it
+    req.write_text("requests>=2.19.0,<3\n", encoding="utf-8")
+    git(proj, "commit", "-qam", "a range")
+    assert main(["fix", "dry-run", "VR-001"], http=client) == 0
+    assert f"edit: pass: requests>=2.19.0,<3 -> requests>={target},<3" in capsys.readouterr().out
+    assert main(["fix", "apply", "VR-001"]) == 0
+    assert req.read_text(encoding="utf-8") == f"requests>={target},<3\n"
+
+
+@pytest.mark.usefixtures("saving")
+@pytest.mark.skipif(not HAS_GIT, reason="git not installed")
+def test_the_dry_run_is_for_the_platform_in_the_settings_and_says_so(
+    http: HttpClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    proj, target = _started(tmp_path, http, monkeypatch)
+    monkeypatch.setenv(fixrun.ENV_DIR_VAR, str(tmp_path / "envs"))
+    other, tag = "linux-x86_64", "manylinux_2_28_x86_64"
+    if sys.platform != "win32":
+        other, tag = "windows-x86_64", "win_amd64"
+    settings = proj / "vulniproof" / "settings.toml"
+    text = settings.read_text(encoding="utf-8")
+    assert 'platform = ""' in text
+    settings.write_text(text.replace('platform = ""', f'platform = "{other}"'), encoding="utf-8")
+    git(proj, "commit", "-qam", "platform")
+    client = _client({"requests": MB})
+    pip = Pip([_item("requests", target)])
+    monkeypatch.setattr(fixrun, "_run", pip)
+    capsys.readouterr()
+    assert main(["fix", "dry-run", "VR-001"], http=client) == 0
+    assert f"packages resolve together for {other}" in capsys.readouterr().out
+    (cmd,) = pip.calls
+    assert cmd[cmd.index("--platform") + 1] == tag and "-c" in cmd  # the files, and the conditions of a requirement
+    folder = proj / "vulniproof" / "fixes" / "VR-001"
+    assert json.loads((folder / "dry-run.json").read_text(encoding="utf-8"))["places"][0]["platform"] == other
+    assert f", {other})" in (folder / "dry-run.md").read_text(encoding="utf-8")
+    # its files do not run on this machine: no candidate environment is built from them
+    assert main(["fix", "dry-run", "VR-001", "--build-env"], http=client) == 1
+    assert f"a set for {other} cannot be installed on this machine" in capsys.readouterr().out
+    assert not any("venv" in c for c in pip.calls)
+    # an environment is on this machine: its set is resolved for this machine, whatever the settings say
+    monkeypatch.setattr(fixrun, "place_kind", lambda m, place: "environment")
+    pip.calls.clear()
+    assert main(["fix", "dry-run", "VR-001"], http=client) == 0
+    assert "--platform" not in pip.calls[0] and "packages resolve together for this machine" in capsys.readouterr().out
 
 
 def test_the_schema_files_are_the_models() -> None:

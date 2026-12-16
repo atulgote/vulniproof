@@ -1,15 +1,61 @@
-"""pip install arguments: which ones are requirements (used by the install guard and the notebook reader); and what
-pip says when a set does not resolve."""
+"""pip: how it is started, which install arguments are requirements (used by the install guard and the notebook
+reader), and what it says when a set does not resolve."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import sys
 from collections.abc import Sequence
 
+from packaging.markers import default_environment
 from packaging.requirements import InvalidRequirement, Requirement
 
+from vulniproof import compat
 from vulniproof.names import normalize
+
+
+def pip_command() -> list[str]:
+    """`python -P -m pip`. -P keeps the current folder out of the module search: it is the scanned project, and a
+    pip.py (or a pip folder) in it would otherwise run instead of pip."""
+    return [sys.executable, "-P", "-m", "pip"]
+
+
+# pip takes --platform and --python-version for the files it picks, but reads the conditions of a requirement
+# (`; sys_platform == "win32"`) for the machine and the Python it runs on. This starts pip with the target's values.
+_PIP_FOR = """import importlib.util, json, sys
+if importlib.util.find_spec("pip") is None:
+    sys.exit("No module named pip")
+env = json.loads(sys.argv.pop(1))
+try:
+    from pip._vendor.packaging import markers
+    here = markers.default_environment
+    from pip._internal.cli.main import main
+except (ImportError, AttributeError):
+    sys.exit("ERROR: this pip cannot resolve for another platform or Python than its own: use another version of pip")
+markers.default_environment = lambda: {**here(), **env}
+sys.argv[0] = "pip"
+sys.exit(main())
+"""
+
+
+def pip_for(python: str, plat: compat.Platform) -> list[str]:
+    """The command that starts pip so that it resolves for this Python and platform, not for this machine."""
+    want = compat.marker_env(python, plat)
+    want.pop("extra", None)
+    if not plat.foreign:
+        want = {k: v for k, v in want.items() if k not in plat.markers}
+    here = {k: str(v) for k, v in default_environment().items()}
+    asked = ["python_version", *(plat.markers if plat.foreign else ())]
+    if all(want[k] == here.get(k) for k in asked):
+        return pip_command()
+    return [sys.executable, "-P", "-c", _PIP_FOR, json.dumps(want)]
+
+
+def pip_missing(out: str) -> bool:
+    return re.search(r"No module named '?pip'?\s*$", out, re.M) is not None
+
 
 # pip install options that take a value: the value is not a requirement.
 VALUE_OPTS = {

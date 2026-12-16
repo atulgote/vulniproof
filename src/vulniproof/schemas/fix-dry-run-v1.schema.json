@@ -84,6 +84,12 @@
           "title": "Place",
           "type": "string"
         },
+        "platform": {
+          "default": "",
+          "description": "the platform the set was resolved for; an environment: this machine",
+          "title": "Platform",
+          "type": "string"
+        },
         "python": {
           "description": "the Python the set was resolved for",
           "title": "Python",

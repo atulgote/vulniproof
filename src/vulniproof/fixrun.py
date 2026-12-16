@@ -40,16 +40,19 @@ from collections.abc import Callable
 from typing import Any, Literal
 from urllib.parse import unquote, urlparse
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
 
-from vulniproof import fix, horizon, register
+from vulniproof import compat, fix, horizon, register
 from vulniproof import matrix as dep_matrix
 from vulniproof.http import HttpClient, HttpError
 from vulniproof.model import Component, ScanResult
 from vulniproof.names import normalize
-from vulniproof.pipargs import conflict, without_progress
-from vulniproof.progress import LOG
-from vulniproof.scan import collect_specs, evaluate
+from vulniproof.pipargs import conflict, pip_command, pip_for, pip_missing, without_progress
+from vulniproof.progress import LOG, waiting
+from vulniproof.scan import READERS, collect_specs, evaluate
+from vulniproof.targets import TargetError, discover
 
 DRY_JSON = "dry-run.json"
 DRY_MD = "dry-run.md"
@@ -91,6 +94,7 @@ class PlaceRun(BaseModel):
     place: str = Field(description="the environment or requirement file, relative, '/' separators")
     kind: Literal["environment", "requirement file"]
     python: str = Field(description="the Python the set was resolved for")
+    platform: str = Field("", description="the platform the set was resolved for; an environment: this machine")
     changes: list[str] = Field(description="'package old -> new' of this record in this place")
     candidate: list[str] = Field(default_factory=list, description="the resolved set, 'name==version'")
     hashes: dict[str, str] = Field(default_factory=dict, description="name -> sha256 of the file pip chose")
@@ -251,17 +255,24 @@ def _hash(item: dict[str, Any]) -> str | None:
     return old.split("=", 1)[1] if old.startswith("sha256=") else None
 
 
-def resolve(lines: list[str], python: str, run: Runner) -> tuple[bool, str, list[dict[str, Any]]]:
+def resolve(
+    lines: list[str], python: str, run: Runner, plat: compat.Platform | None = None
+) -> tuple[bool, str, list[dict[str, Any]]]:
     """pip's dry run of the set: (resolves, pip's words when not, the report's install items)."""
+    plat = plat or compat.platform(None)
     with tempfile.TemporaryDirectory(prefix="vulniproof-fix-") as tmp:
         req, rep = os.path.join(tmp, "set.txt"), os.path.join(tmp, "report.json")
         with open(req, "w", encoding="utf-8") as fh:
             fh.write("".join(f"{x}\n" for x in lines))
-        cmd = [sys.executable, "-m", "pip", "install", "--dry-run", "--ignore-installed", "--only-binary", ":all:",
+        cmd = [*pip_for(python, plat), "install", "--dry-run", "--ignore-installed", "--only-binary", ":all:",
                "--disable-pip-version-check", "--no-input", "--python-version", python,
                "--report", rep, "-r", req]  # fmt: skip
-        code, out = run(cmd, None, None, 1800)
-        if "No module named pip" in out:
+        if plat.foreign:
+            for tag in plat.tags:
+                cmd += ["--platform", tag]
+        with waiting(f"pip resolves the set for Python {python}, {plat.name}"):
+            code, out = run(cmd, None, None, 1800)
+        if pip_missing(out):
             return False, "pip is not available to vulniproof", []
         if code != 0 or not os.path.isfile(rep):
             if why := conflict(out):
@@ -316,10 +327,10 @@ def limit_message(vr: str, place: str, total: int | None, biggest: list[str], li
 
 
 def _resolve_wheels(
-    lines: list[str], python: str, run: Runner, changes: dict[str, tuple[str, str]]
+    lines: list[str], python: str, run: Runner, changes: dict[str, tuple[str, str]], plat: compat.Platform
 ) -> tuple[bool, str, list[dict[str, Any]], list[str]]:
     """`resolve`, again without the packages that have no wheel (never one of the changes); and their names."""
-    ok, words, items = resolve(lines, python, run)
+    ok, words, items = resolve(lines, python, run, plat)
     left: list[str] = []
     while not ok and len(left) < MAX_LEFT_OUT:
         gone = {normalize(n) for n in NO_WHEEL.findall(words)} - set(changes) - set(left)
@@ -327,7 +338,7 @@ def _resolve_wheels(
             break
         left += sorted(gone)
         lines = [x for x in lines if normalize(re.split(r"[<>=!~\[; ]", x, maxsplit=1)[0]) not in gone]
-        ok, words, items = resolve(lines, python, run)
+        ok, words, items = resolve(lines, python, run, plat)
     return ok, words, items, left
 
 
@@ -391,6 +402,7 @@ def dry_run(
     by: str,
     tool_version: str,
     python_setting: str = "",
+    platform_setting: str = "",
     test_command: str = "",
     build_env: bool = False,
     run_tests: bool = False,
@@ -413,6 +425,11 @@ def dry_run(
     home = env_home(os.path.basename(root), env_dir)
     if build_env and inside(home, root):
         raise fix.FixError(f"{home} is inside the project: candidate environments live outside it (Q13)")
+    here = compat.platform(None)
+    try:
+        target_platform = compat.platform(platform_setting or None)
+    except compat.PlatformError as exc:
+        raise fix.FixError(f"platform in vulniproof/settings.toml: {exc}") from exc
     by_place, missing = changes_by_place(rec.record)
     open_before = {i for imp in m.impacts for i in imp.ids}  # a package pulled in elsewhere: not new to the project
     reasons = list(missing)
@@ -423,18 +440,26 @@ def dry_run(
         changes = by_place[place]
         kind = place_kind(m, place)
         python, exe = place_python(root, m, place, kind, python_setting)
-        pr = PlaceRun(place=place, kind=kind, python=python,
+        plat = here if kind == "environment" else target_platform  # an environment is on this machine
+        pr = PlaceRun(place=place, kind=kind, python=python, platform=plat.name,
                       changes=[f"{n} {o} -> {t}" for n, (o, t) in sorted(changes.items())])  # fmt: skip
         places.append(pr)
         if not changes:
             pr.steps.append(Step(name="resolve", result="not run", note="nothing to change here"))
             continue
-        LOG.info("%s: resolving %s (%d change(s), Python %s)", vr, place, len(changes), python)
+        if kind == "requirement file":  # what apply will write; a file it cannot change is STOP here, not after GO
+            _, notes, problems = edit(root, place, changes, vr)
+            if problems:
+                pr.steps.append(Step(name="edit", result="stop", note="; ".join(problems)))
+                reasons += [f"{place}: {x}" for x in problems]
+                continue
+            pr.steps.append(Step(name="edit", result="pass", note="; ".join(notes) or "already at the new versions"))
+        LOG.info("%s: resolving %s (%d change(s), Python %s, %s)", vr, place, len(changes), python, plat.name)
         lines = candidate_lines(m, place, kind, changes)
-        ok, words, items, left = _resolve_wheels(lines, python, run, changes)
+        ok, words, items, left = _resolve_wheels(lines, python, run, changes, plat)
         if left:
-            note = (f"left out of the candidate (no wheel on PyPI for Python {python}: source only, not on PyPI, or "
-                    f"not for this Python): {', '.join(left)}")  # fmt: skip
+            note = (f"left out of the candidate (no wheel on PyPI for Python {python}, {plat.name}: source only, not "
+                    f"on PyPI, or not for this Python or platform): {', '.join(left)}")  # fmt: skip
             if not python_setting:
                 note += (f"; Python {python} was taken because python is empty in vulniproof/settings.toml: if the "
                          'project runs on another Python, set it there (e.g. python = "3.10")')  # fmt: skip
@@ -448,8 +473,8 @@ def dry_run(
             for i in items
         )
         pr.hashes = {normalize(str((i.get("metadata") or {}).get("name"))): h for i in items if (h := _hash(i))}
-        pr.steps.append(Step(name="resolve", result="pass", note=f"{len(items)} packages resolve together"
-                             + (f"; {note}" if left else "")))  # fmt: skip
+        pr.steps.append(Step(name="resolve", result="pass", note=f"{len(items)} packages resolve together for "
+                             f"{plat.name}" + (f"; {note}" if left else "")))  # fmt: skip
         # re-scan
         res = _check(items, f"fix dry-run {vr} {place}", place, http)
         if res.errors:
@@ -464,7 +489,7 @@ def dry_run(
         unsure = ""
         if pr.new_ids and kind == "requirement file":
             LOG.info("%s: resolving %s as it is now, to tell new ids from old ones", vr, place)
-            ok_now, why_not, items_now, _ = _resolve_wheels(candidate_lines(m, place, kind, {}), python, run, {})
+            ok_now, why_not, items_now, _ = _resolve_wheels(candidate_lines(m, place, kind, {}), python, run, {}, plat)
             now = _check(items_now, f"fix dry-run {vr} {place} as it is now", place, http) if ok_now else None
             if now is None or now.errors:
                 why_not = why_not if now is None else now.errors[0]
@@ -517,6 +542,12 @@ def dry_run(
             warnings.append(msg)
             pr.steps.append(Step(name="candidate environment", result="not run", note="not built: nothing downloaded"))
             reasons.append(f"{place}: above the download limit of {limit_mb} MB; nothing downloaded")
+            continue
+        if not plat.runs_here:
+            note = (f"a set for {plat.name} cannot be installed on {here.name}: run the dry run with --build-env on "
+                    f"{plat.name}, or without it here")  # fmt: skip
+            pr.steps.append(Step(name="candidate environment", result="stop", note=note))
+            reasons.append(f"{place}: {note}")
             continue
         if exe is None:
             note = f"no Python {python} on this machine to build it with (settings python, or the environment's own)"
@@ -577,14 +608,14 @@ def _build(target: str, exe: str, pr: PlaceRun, run: Runner) -> tuple[bool, str]
     with open(req, "w", encoding="utf-8") as fh:
         fh.write("".join(f"{c} --hash=sha256:{pr.hashes[c.split('==')[0]]}\n" for c in pr.candidate))
     try:
-        code, out = run([sys.executable, "-m", "pip", "--python", py, "install", "--no-deps", "--require-hashes",
+        code, out = run([*pip_command(), "--python", py, "install", "--no-deps", "--require-hashes",
                          "--only-binary", ":all:", "--disable-pip-version-check", "--no-input", "-r", req],
                         None, None, 3600)  # fmt: skip
     finally:
         os.remove(req)
     if code != 0:
         return False, f"pip install into the candidate environment failed: {out.strip()[-400:]}"
-    code, out = run([sys.executable, "-m", "pip", "--python", py, "check"], None, None, 600)
+    code, out = run([*pip_command(), "--python", py, "check"], None, None, 600)
     if code != 0:
         return False, f"pip check: {out.strip()[-400:]}"
     return True, f"built outside the project and installed with hashes ({len(pr.candidate)} packages); pip check passed"
@@ -628,7 +659,7 @@ def dry_markdown(d: DryRun) -> str:
         lines += ["## Not run", ""] + [f"- {x}" for x in d.not_run] + [""]
     for p in d.places:
         lines += [
-            f"## {p.kind.capitalize()} `{p.place}` (Python {p.python})",
+            f"## {p.kind.capitalize()} `{p.place}` (Python {p.python}{', ' + p.platform if p.platform else ''})",
             "",
             "Changes: " + ("; ".join(p.changes) or "none"),
             "",
@@ -658,38 +689,84 @@ def _letters(name: str) -> str:
     return r"[-_.]+".join(re.escape(x) for x in re.split(r"[-_.]+", name))
 
 
-def _pin_re(name: str) -> re.Pattern[str]:
-    return re.compile(rf"^(\s*)({_letters(name)})(\[[^\]]*\])?(\s*)==(\s*)([^\s;#,]+)(.*)$", re.I)
-
-
 def _named_re(name: str) -> re.Pattern[str]:
-    """Any requirement line for `name` (not `name-more`)."""
-    return re.compile(rf"^\s*{_letters(name)}\s*(\[[^\]]*\])?\s*([<>=!~;@,]|$)", re.I)
+    """A requirement line for `name` (not `name-more`): before the name, the name and extras, the version part, the
+    rest (a marker, a comment)."""
+    return re.compile(rf"^(\s*)({_letters(name)}(?:\s*\[[^\]]*\])?)(?![\w.\[-])(\s*)([^;#]*?)(\s*(?:[;#].*)?)$", re.I)
+
+
+def _same(a: str, b: str) -> bool:
+    try:
+        return Version(a) == Version(b)
+    except InvalidVersion:
+        return a == b
+
+
+def _moved(spec: str, old: str, new: str) -> tuple[str, str]:
+    """(the version part that takes `new`, why not). An exact pin moves; a range keeps its shape and its lower limit
+    is raised, so that an install can no longer pick an affected version; a name alone gets a lower limit."""
+    if not spec:
+        return f">={new}", ""
+    try:
+        SpecifierSet(spec)
+    except InvalidSpecifier:
+        return spec, "is not a version or a range"
+    clauses = spec.split(",")
+    pins = [i for i, c in enumerate(clauses) if re.match(r"\s*==", c) and "*" not in c]
+    if pins:
+        at = clauses[pins[0]].strip().lstrip("=").strip()
+        if not _same(at, old) and not _same(at, new):
+            return spec, f"is pinned at {at}, the dry run moved it from {old}"
+        if not _same(at, new):
+            clauses[pins[0]] = re.sub(r"(==\s*)\S+", rf"\g<1>{new}", clauses[pins[0]])
+    else:
+        low = [i for i, c in enumerate(clauses) if c.strip().startswith(">=")]
+        if not low:
+            clauses.append(f">={new}")
+        elif Version(clauses[low[0]].strip()[2:].strip()) < Version(new):
+            clauses[low[0]] = re.sub(r"(>=\s*)\S+", rf"\g<1>{new}", clauses[low[0]])
+    moved = ",".join(clauses)
+    if not SpecifierSet(moved).contains(new, prereleases=True):
+        return spec, f"does not allow {new}"
+    return moved, ""
+
+
+BY_HAND = "change it by hand, commit, then run the dry run again"
 
 
 def rewrite(text: str, changes: dict[str, tuple[str, str]], vr: str) -> tuple[str, list[str], list[str]]:
-    """(new text, 'old -> new' line notes, problems). A declared package must be pinned at its old version."""
+    """(new text, 'old -> new' line notes, problems) for a requirement file. A line that already asks for the new
+    version (changed by hand) stays as it is."""
     lines = text.splitlines(keepends=True)
     notes, problems = [], []
     for name, (old, new) in sorted(changes.items()):
-        pat, named = _pin_re(name), _named_re(name)
+        named = _named_re(name)
         hits = 0
         for i, ln in enumerate(lines):
             body = ln.rstrip("\r\n")
-            if not named.match(body):
+            m = named.match(body)
+            if not m:
                 continue
-            m = pat.match(body)
-            if m:
-                hits += 1
-                if m.group(6) != old:
-                    problems.append(f"{name}: pinned at {m.group(6)}, the dry run moved it from {old}")
-                    continue
-                newline = f"{m.group(1)}{m.group(2)}{m.group(3) or ''}{m.group(4)}=={m.group(5)}{new}{m.group(7)}"
-                lines[i] = newline + ln[len(body) :]
-                notes.append(f"{body.strip()} -> {newline.strip()}")
-            else:
-                hits += 1
-                problems.append(f"{name}: `{body.strip()}` is not an exact pin; change it by hand")
+            hits += 1
+            spec = m.group(4)
+            if hashed := spec.endswith("\\") or "--hash" in spec:  # the hashes are of the old version's files
+                spec = spec.split("--hash", 1)[0].rstrip("\\ \t")
+            moved, why = _moved(spec, old, new)
+            if not why and moved == spec:
+                continue
+            if hashed:
+                why = f"has hashes of {old}: make the file again for {new} (pip-compile, uv pip compile)"
+                problems.append(f"{name}: `{spec}` {why}, commit, then run the dry run again")
+                continue
+            if why:
+                problems.append(f"{name}: `{body.strip()}` {why}; set {name} to {new}: {BY_HAND}")
+                continue
+            parts = (
+                (m.group(3), moved) if spec else (moved, m.group(3))
+            )  # a name alone: keep the space before a comment
+            newline = f"{m.group(1)}{m.group(2)}{''.join(parts)}{m.group(5)}"
+            lines[i] = newline + ln[len(body) :]
+            notes.append(f"{body.strip()} -> {newline.strip()}")
         if hits == 0:
             nl = "\r\n" if text.endswith("\r\n") else "\n"
             if lines and not lines[-1].endswith(("\n", "\r\n")):
@@ -697,6 +774,37 @@ def rewrite(text: str, changes: dict[str, tuple[str, str]], vr: str) -> tuple[st
             lines.append(f"{name}=={new}  # pinned by vulniproof {vr}{nl}")
             notes.append(f"(not declared) -> {name}=={new}")
     return "".join(lines), notes, problems
+
+
+def _by_hand(root: str, place: str, kind: str, changes: dict[str, tuple[str, str]]) -> list[str]:
+    """pyproject.toml, a lock file, a notebook: never edited by vulniproof. What is still to change in it."""
+    try:
+        inv = READERS[kind](os.path.join(root, place), root)
+    except (TargetError, OSError) as exc:
+        return [str(exc)]
+    out = []
+    for name, (_old, new) in sorted(changes.items()):
+        have = [c for c in inv.components if c.name == name]
+        if not have or any((compat.vkey(c.version) or Version("0")) < Version(new) for c in have):
+            now = f" (now {', '.join(sorted({c.version for c in have}))})" if have else ""
+            out.append(f"{name}{now}: vulniproof changes requirement files only; set {name} to {new} here: {BY_HAND}")
+    return out
+
+
+def edit(
+    root: str, place: str, changes: dict[str, tuple[str, str]], vr: str
+) -> tuple[str | None, list[str], list[str]]:
+    """What apply writes in one file: (the new text, None when nothing changes; line notes; problems)."""
+    kind = discover.kind_of_file(os.path.basename(place)) or "requirements"
+    if kind != "requirements":
+        return None, [], _by_hand(root, place, kind, changes)
+    try:
+        with open(os.path.join(root, place), encoding="utf-8", newline="") as fh:
+            text = fh.read()
+    except (OSError, ValueError) as exc:
+        return None, [], [f"cannot be read: {exc}"]
+    new, notes, problems = rewrite(text, changes, vr)
+    return (None if new == text else new), notes, problems
 
 
 def apply(
@@ -733,16 +841,9 @@ def apply(
     for p in d.places:
         if p.kind != "requirement file" or not by_place.get(p.place):
             continue
-        path = os.path.join(root, p.place)
-        try:
-            with open(path, encoding="utf-8", newline="") as fh:
-                text = fh.read()
-        except OSError as exc:
-            problems.append(f"{p.place}: {exc}")
-            continue
-        new, notes, probs = rewrite(text, by_place[p.place], vr)
+        new, notes, probs = edit(root, p.place, by_place[p.place], vr)
         problems += [f"{p.place}: {x}" for x in probs]
-        if new != text:
+        if new is not None:
             edits[p.place] = new
             out.lines += [f"{p.place}: {n}" for n in notes]
     if problems:
@@ -770,7 +871,7 @@ def apply(
         py = _venv_exe(os.path.join(root, p.place))
         os.makedirs(os.path.join(home, vr), exist_ok=True)
         point = f"restore-point-{_slug(p.place)}-{dt.datetime.now(dt.UTC):%Y%m%d-%H%M%SZ}.txt"
-        code, frozen = run([sys.executable, "-m", "pip", "--python", py, "freeze", "--all"], None, None, 600)
+        code, frozen = run([*pip_command(), "--python", py, "freeze", "--all"], None, None, 600)
         if code != 0:
             raise fix.FixError(f"{p.place}: pip freeze failed, the environment was not moved: {frozen.strip()[-300:]}")
         with open(os.path.join(home, vr, point), "w", encoding="utf-8") as fh:
@@ -779,7 +880,7 @@ def apply(
         req = os.path.join(home, vr, f"apply-{_slug(p.place)}-hashed.txt")
         with open(req, "w", encoding="utf-8") as fh:
             fh.write("".join(f"{c} --hash=sha256:{p.hashes[c.split('==')[0]]}\n" for c in p.candidate))
-        code, words = run([sys.executable, "-m", "pip", "--python", py, "install", "--no-deps", "--require-hashes",
+        code, words = run([*pip_command(), "--python", py, "install", "--no-deps", "--require-hashes",
                            "--only-binary", ":all:", "--disable-pip-version-check", "--no-input", "-r", req],
                           None, None, 3600)  # fmt: skip
         os.remove(req)

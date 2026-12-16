@@ -823,8 +823,9 @@ def _fix_run(args: argparse.Namespace, root: str, cfg: Config, by: str, http: Ht
             return EXIT_ERROR
         d = fixrun.dry_run(
             root, args.vr, http=http or HttpClient(), by=by, tool_version=__version__,
-            python_setting=cfg.project.python, test_command=cfg.project.test_command, build_env=args.build_env,
-            run_tests=args.run_tests, limit_mb=limit, env_dir=args.env_dir, keep_env=args.keep_env,
+            python_setting=cfg.project.python, platform_setting=cfg.project.platform,
+            test_command=cfg.project.test_command, build_env=args.build_env, run_tests=args.run_tests,
+            limit_mb=limit, env_dir=args.env_dir, keep_env=args.keep_env,
         )  # fmt: skip
     except fix.FixError as exc:
         LOG.error("fix %s: %s", args.fix_command, exc)

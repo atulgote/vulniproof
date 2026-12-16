@@ -5,7 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## 0.2.0 (2026-12-16)
 
-The dependency matrix, the vulnerability register and fix records, from plan to verify and restore.
+The dependency matrix, the vulnerability register and fix records, from plan to verify and restore. It also fixes a
+security fault of 0.1.0: please upgrade.
+
+### Security
+
+- A file in the scanned project could run as code. vulniproof starts pip for `advise`'s proof and for `install`;
+  started from the project's folder, Python looked for pip in that folder first. 0.1.0 is affected. pip is now always
+  started with Python's `-P` option, which leaves the current folder out.
 
 ### Added
 
@@ -46,8 +53,8 @@ The dependency matrix, the vulnerability register and fix records, from plan to 
   ids of a record as *being fixed* while its branch exists (local or origin).
 - `vulniproof fix dry-run VR-###` and `vulniproof fix apply VR-###`: on the record's branch, the dry run takes every
   place of the record (environment or requirement file) as the matrix records it with the targets applied, lets
-  pip resolve it (`--dry-run --report`, wheels only, the place's Python; a package with no wheel is left out and
-  named), re-checks the resolved set (the record's ids must be gone, no id the project did not have before; for a
+  pip resolve it (`--dry-run --report`, wheels only, the place's Python; a requirement file for the `platform` in
+  `settings.toml`, an environment for this machine; a package with no wheel is left out and named), re-checks the resolved set (the record's ids must be gone, no id the project did not have before; for a
   requirement file, an id in a package it does not name is compared with the file as it is now, and named) and
   shows the download size from PyPI: **GO** or **STOP**, in `vulniproof/fixes/VR-###/dry-run.json` (schema
   `vulniproof-fix-dry-run/v1`) + `dry-run.md` + `dry-run.log`, bound to the commit. Nothing is downloaded and the
@@ -57,8 +64,10 @@ The dependency matrix, the vulnerability register and fix records, from plan to 
   within the download limit: `download_limit_mb` in `settings.toml` (default 200 MB, `init` writes it) or
   `--download-limit-mb` for one run, `0` = never; above it (or when PyPI lists no size) nothing is downloaded and
   a warning on screen, in the log and in the record says how much is needed and how to raise the limit. `apply`
-  needs a GO on the same commit: it rewrites `name==old` to `name==new` in the record's requirement files (a
-  package the file does not declare gets a pin line; any other form stops it before a change), moves an
+  needs a GO on the same commit: in the record's requirement files it moves a pin (`name==old` to `name==new`) and
+  raises the lower limit of a range (`name>=old,<3` to `name>=new,<3`); a package the file does not declare gets a pin
+  line. What it cannot change is already a STOP in the dry run, with what to do by hand: a range that does not allow
+  the fixed version, a file with hashes, `pyproject.toml`, a lock file. It moves an
   environment only with `--install` (its `pip freeze` is kept outside the project first, the restore point),
   writes `apply.json` (schema `vulniproof-fix-apply/v1`) and `rollback.md` (the commit the fix started from, the
   pins before and after, the restore points, how to undo it) and makes the final commit on the fix branch. It
@@ -85,6 +94,9 @@ The dependency matrix, the vulnerability register and fix records, from plan to 
 - When pip cannot resolve a set, `advise` says which requirements clash (`conflict: torchvision 0.15.2 depends on
   torch==2.0.1 | ...`). 0.1.0 ran pip with `--quiet`, which leaves exactly those lines out, so the reason named only
   lines of a temporary file.
+- `advise`'s proof for another platform or Python than this machine's: pip read the conditions of a requirement
+  (`pywin32; platform_system == "Windows"`) for the machine it ran on, so a set for Linux planned on Windows asked for
+  Windows-only packages and the proof said *not known*. pip now gets the target's values.
 - `docs/guide.md` is stored with LF line endings again, like every other text file.
 
 ### Changed

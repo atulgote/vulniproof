@@ -349,9 +349,7 @@ Lower versions not recommended:
   `linux-aarch64`, `windows-x86_64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, or an exact tag such as
   `manylinux_2_34_x86_64`) when the project runs elsewhere, such as a Linux server. Packages that the
   environment needs only on this machine's platform (`pywin32; sys_platform == "win32"`) are left out of the
-  checks for the other platform. pip reads environment markers for the machine it runs on, so when such a
-  package exists the proof for another platform says *not known* and asks you to run advise on that platform
-  (for example in CI).
+  checks for the other platform, and pip's proof reads such conditions for that platform too.
 - **Status**: RECOMMENDED; BLOCKED (no candidate passes: the skipped versions say why); NO FIX (every newer
   version still has an advisory); REMOVE (reported malicious); UNKNOWN (a look-up failed: never a guess).
 - **Step**: patch, minor or MAJOR. A MAJOR step, or a version on a STALE release line, is called out.
@@ -539,7 +537,16 @@ A size PyPI does not list counts as over the limit.
 has only as source would need its own setup code run to be checked, which vulniproof never does. Such a package
 is left out with a warning; if another package needs it, the dry run says STOP and names it. The Python used is
 `python` in `settings.toml`, else the environment's own, else the one vulniproof runs on: set it when the project
-runs on another Python (`python = "3.10"`), or packages built for that Python only look missing.
+runs on another Python (`python = "3.10"`), or packages built for that Python only look missing. A requirement file is
+resolved for the `platform` in `settings.toml` (empty: this machine), an environment always for this machine; the
+result names the platform. `--build-env` needs a set for this machine.
+
+**What `apply` changes.** In a requirement file: an exact pin moves (`openai==1.61.0` to `openai==2.20.0`), a range
+keeps its form and its lower limit is raised (`openai>=1.61.0,<3` to `openai>=2.20.0,<3`). The dry run shows each change
+(step *edit*) and says STOP when `apply` could not make it: a range that does not allow the fixed version
+(`openai<2`), a file with `--hash` lines (make it again with pip-compile or uv), `pyproject.toml`, a lock file or a
+notebook. Change it by hand, commit, and run the dry run again: a line that already asks for the new version is left
+as it is.
 
 **Vulnerabilities in packages a requirement file does not name.** The file names only the direct packages; pip
 pulls in the rest, and those can have vulnerabilities of their own. When the dry run finds one there, it also
@@ -779,7 +786,9 @@ Both hooks use the network, and your policy decides whether they fail. The hooks
 ## Network, privacy and offline use
 
 - **Sent**: package names and versions to OSV; the CVE ids of findings to FIRST EPSS; package names to the PyPI
-  JSON API (check A1); with `--nvd`, the CVE ids of findings without a severity to NVD; with `--horizon`, the names of packages with
+  JSON API (check A1); with `advise` and `fix dry-run`, names and versions of the packages, of what they need and of the
+  candidates to PyPI (release facts, and pip's resolver, which reads package metadata there), and the Python release
+  cycle to endoflife.date; with `--nvd`, the CVE ids of findings without a severity to NVD; with `--horizon`, the names of packages with
   findings to the PyPI JSON API and the Python release cycle (such as `3.11`) of each scanned environment to
   endoflife.date. The CISA KEV catalogue is downloaded whole, so nothing about you is sent to CISA.
 - **Never sent**: file contents, code, model files, `.env` values, paths, user names or e-mail addresses.

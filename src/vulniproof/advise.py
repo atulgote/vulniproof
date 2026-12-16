@@ -57,7 +57,7 @@ from vulniproof.model import (
     SourceInfo,
 )
 from vulniproof.names import normalize
-from vulniproof.pipargs import conflict, without_progress
+from vulniproof.pipargs import conflict, pip_for, pip_missing, without_progress
 from vulniproof.progress import LOG
 from vulniproof.sources import osv
 
@@ -199,7 +199,7 @@ class Where:
     def __post_init__(self) -> None:
         self.supported = compat.supported_tags(self.python or "3.11", self.plat)
         self.env = compat.marker_env(self.python or "3.11", self.plat)
-        if self.graph and not self.plat.name.startswith("this machine"):
+        if self.graph and self.plat.foreign:
             here = compat.marker_env(self.python or "3.11", compat.platform(None))
             edges: dict[str, list[tuple[bool, bool]]] = {}
             for entry in self.graph.values():
@@ -558,14 +558,15 @@ def _pip(w: Where, lines: list[str], runner: Runner) -> tuple[bool | None, str, 
         req, rep = os.path.join(tmp, "set.txt"), os.path.join(tmp, "report.json")
         with open(req, "w", encoding="utf-8") as fh:
             fh.write("".join(f"{x}\n" for x in lines))
-        cmd = [sys.executable, "-m", "pip", "install", "--dry-run", "--ignore-installed", "--only-binary", ":all:",
+        cmd = [*pip_for(w.python or "3.11", w.plat), "install", "--dry-run", "--ignore-installed", "--only-binary",
+               ":all:",
                "--disable-pip-version-check", "--no-input", "--python-version", w.python or "3.11",
                "--report", rep, "-r", req]  # fmt: skip
-        if not w.plat.name.startswith("this machine"):
+        if w.plat.foreign:
             for tag in w.plat.tags:
                 cmd += ["--platform", tag]
         code, out = runner(cmd)
-        if "No module named pip" in out:
+        if pip_missing(out):
             return None, "pip is not available to vulniproof", []
         if code != 0 or not os.path.isfile(rep):
             return False, _excerpt(out), []
@@ -679,11 +680,6 @@ def prove(w: Where, items: list[Advice], facts: Facts, runner: Runner) -> None:
             else:
                 a.proof_note = (
                     f"the environment as installed does not resolve either, so no change can be proved: {base_words}"
-                )
-            if w.elsewhere:
-                a.proof_note += (
-                    f" pip reads environment markers for this machine, not for {w.plat.name}, so it still asks for "
-                    f"{', '.join(sorted(w.elsewhere)[:4])}: run advise on {w.plat.name} itself for this proof."
                 )
         return
 

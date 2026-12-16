@@ -26,7 +26,7 @@ from typing import Any
 
 from vulniproof import decisions as records
 from vulniproof import matrix as dep_matrix
-from vulniproof import store
+from vulniproof import pipargs, store
 from vulniproof.ai import a1
 from vulniproof.ai.a1 import lookalike
 from vulniproof.config import Ai, rel_path
@@ -57,7 +57,7 @@ def _run(cmd: list[str]) -> int:
 def pip_command(pip_args: Sequence[str]) -> list[str]:
     """`python -m pip`, aimed at the activated virtual environment when vulniproof itself runs elsewhere (pipx,
     another venv). pip's own --python does that, so the target needs no pip of its own (uv venvs have none)."""
-    cmd = [sys.executable, "-m", "pip"]
+    cmd = pipargs.pip_command()
     venv = os.environ.get("VIRTUAL_ENV")
     if venv and "--python" not in pip_args:
         exe = os.path.join(venv, "Scripts", "python.exe") if os.name == "nt" else os.path.join(venv, "bin", "python")

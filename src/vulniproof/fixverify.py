@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -32,6 +31,7 @@ from pydantic import BaseModel, Field
 
 from vulniproof import fix, fixrun, register
 from vulniproof.names import normalize
+from vulniproof.pipargs import pip_command
 
 VERIFY_JSON = "verify.json"
 VERIFY_MD = "verify.md"
@@ -284,7 +284,7 @@ def verify_markdown(v: Verified, started: fix.Started) -> str:
 def _restore_env(root: str, place: str, point: str, run: fixrun.Runner) -> str | None:
     """Puts one environment back from its pip freeze; None when done, else why not."""
     py = fixrun._venv_exe(os.path.join(root, place))
-    code, words = run([sys.executable, "-m", "pip", "--python", py, "install", "--no-deps",
+    code, words = run([*pip_command(), "--python", py, "install", "--no-deps",
                        "--disable-pip-version-check", "--no-input", "-r", point], None, None, 3600)  # fmt: skip
     if code != 0:
         return f"{place}: pip install of the restore point failed: {words.strip()[-300:]}"
@@ -292,13 +292,13 @@ def _restore_env(root: str, place: str, point: str, run: fixrun.Runner) -> str |
         keep = {
             normalize(ln.split("==")[0].split(" @ ")[0]) for ln in fh if ln.strip() and not ln.startswith(("#", "-"))
         }
-    code, now = run([sys.executable, "-m", "pip", "--python", py, "freeze", "--all"], None, None, 600)
+    code, now = run([*pip_command(), "--python", py, "freeze", "--all"], None, None, 600)
     if code != 0:
         return f"{place}: pip freeze failed after the install: {now.strip()[-300:]}"
     extra = sorted({normalize(ln.split("==")[0].split(" @ ")[0]) for ln in now.splitlines()
                     if ln.strip() and not ln.startswith(("#", "-"))} - keep)  # fmt: skip
     if extra:
-        code, words = run([sys.executable, "-m", "pip", "--python", py, "uninstall", "-y", *extra], None, None, 600)
+        code, words = run([*pip_command(), "--python", py, "uninstall", "-y", *extra], None, None, 600)
         if code != 0:
             return f"{place}: put back, but removing {', '.join(extra)} failed: {words.strip()[-300:]}"
     return None
