@@ -3,7 +3,7 @@
 # A new version waits 7 days before it is taken, unless it fixes a vulnerability (SOP §14.1 rule 7).
 pytest==9.2.0
 ruff==0.17.6
-mypy==2.4.1
+mypy==2.5.0
 build==1.6.1
 twine==7.0.0
 hypothesis==6.170.27   # property-based tests of the parsers (hostile input)
